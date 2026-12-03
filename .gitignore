@@ -1,0 +1,8 @@
+node_modules/
+app/tools/
+*.tar.gz
+.env*
+*client_secret*.json
+google-drive-client.json
+password-vaults/
+downloads.json

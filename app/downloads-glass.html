@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Downloads</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:10px 12px 17px;background:transparent;font:13px system-ui,sans-serif;color:#142e53;user-select:none}
+#downloads-panel{display:flex;flex-direction:column;max-height:calc(100vh - 27px);border:1px solid #e9f5ff;border-radius:19px;background:linear-gradient(145deg,#e7f4fff7,#cfe4faf0 66%,#c2dcf6eb);box-shadow:0 7px 14px #152a4a59,inset 0 1px 1px #ffffffa8;overflow:hidden}
+.downloads-heading{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid #ffffff99;cursor:grab;touch-action:none}
+.downloads-heading:active{cursor:grabbing}
+.downloads-heading h1{font-size:18px;letter-spacing:-.02em;margin:0;flex:1}
+.grip{width:12px;height:20px;background:radial-gradient(circle,#4b6b93 1.25px,transparent 1.8px) left top/6px 6px}
+button{font:inherit;color:inherit;background:#ffffff62;border:1px solid #ffffffa8;border-radius:8px;padding:5px 8px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#e9f5ff;box-shadow:0 2px 5px #193c6a24}
+button:focus-visible{outline:2px solid #155fc4;outline-offset:2px}
+#downloads-pin,#downloads-close{min-width:32px;min-height:31px;font-size:17px}
+#downloads-pin{display:grid;place-items:center;padding:0}
+.pin-led{display:block;width:8px;height:8px;border:1px solid #60303c;border-radius:50%;
+  background:radial-gradient(circle at 38% 30%,#aa646b,#683840 60%,#472831);
+  box-shadow:inset 0 1px 2px #2f0a1699,0 0 0 2px #81566150}
+#downloads-pin[aria-pressed=true] .pin-led{border-color:#ff9a99;
+  background:radial-gradient(circle at 40% 32%,#fff3e9,#ff7871 32%,#ff172d 59%,#bd0828);
+  box-shadow:0 0 4px 2px #ff435c,0 0 11px 5px #ff234bc9,0 0 19px 6px #ff21456b,inset 0 0 2px #fff4e4}
+@media(forced-colors:active){.pin-led{background:Canvas;border:2px solid ButtonText}
+  #downloads-pin[aria-pressed=true] .pin-led{background:Highlight;border-color:HighlightText;forced-color-adjust:none}}
+#downloads-list{list-style:none;margin:0;padding:0 13px;overflow:auto;min-height:0}
+.download-entry{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:9px;padding:10px 0;overflow-wrap:anywhere}
+.download-entry+.download-entry{border-top:1px solid #ffffffa8}
+.file-type{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:linear-gradient(145deg,#f2f9ff,#a9cbea);box-shadow:inset 0 1px 0 #fff,0 2px 4px #17386030;font-size:10px;font-weight:800;color:#173d68}
+.download-entry progress{display:block;width:100%;height:8px;margin:5px 0;accent-color:#1876d9}
+.download-entry p{margin:3px 0 0;font-size:11px;color:#325274}
+.download-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:3px;max-width:104px;font-size:11px}
+.download-footer{padding:7px 13px 9px;border-top:1px solid #ffffff80}
+#downloads-empty{margin:15px 14px}
+</style>
+<section id="downloads-panel" aria-labelledby="downloads-title">
+<header id="downloads-handle" class="downloads-heading">
+<span class="grip" aria-hidden="true"></span><h1 id="downloads-title">Downloads</h1>
+<button id="downloads-pin" type="button" aria-label="Keep Downloads open when switching pages" aria-pressed="false" title="Pin Downloads"><span class="pin-led" aria-hidden="true"></span></button>
+<button id="downloads-close" type="button" aria-label="Close Downloads" title="Close Downloads">×</button>
+</header>
+<p id="downloads-empty">No downloads yet.</p>
+<ul id="downloads-list"></ul>
+<div class="download-footer"><button id="downloads-clear" type="button" hidden>Clear finished</button></div>
+</section>
+<script>
+const downloadsList = document.querySelector('#downloads-list');
+const pin = document.querySelector('#downloads-pin');
+function prettySize(bytes) {
+  if (bytes >= 1_000_000) return (bytes / 1_000_000).toFixed(1) + ' MB';
+  if (bytes >= 1000) return (bytes / 1000).toFixed(1) + ' KB';
+  return bytes + ' B';
+}
+function downloadButton(entry, id, label) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.dataset.download = entry.id;
+  button.dataset.downloadAction = id;
+  button.onclick = () => window.browser.action('download:' + id,entry.id);
+  return button;
+}
+window.browser.onDownloads(({open,pinned,entries}) => {
+  const focus = document.activeElement?.dataset.download;
+  const action = document.activeElement?.dataset.downloadAction;
+  pin.setAttribute('aria-pressed',String(pinned));
+  pin.title = pinned ? 'Unpin and hide Downloads' : 'Pin Downloads';
+  document.querySelector('#downloads-empty').hidden = entries.length > 0;
+  document.querySelector('#downloads-clear').hidden = !entries.some(entry => !['progressing','paused'].includes(entry.state) && !entry.resumable);
+  const fragment = document.createDocumentFragment();
+  let restoreFocus;
+  for (const entry of entries) {
+    const listItem = document.createElement('li');
+    listItem.className = 'download-entry';
+    const type = document.createElement('span');
+    type.className = 'file-type';
+    type.setAttribute('aria-hidden','true');
+    const extension = entry.name.split('.').at(-1);
+    type.textContent = /^[a-z0-9]{1,4}$/i.test(extension) && entry.name.includes('.') ? extension.toUpperCase() : 'FILE';
+    listItem.append(type);
+    const detail = document.createElement('div');
+    detail.className = 'download-detail';
+    listItem.append(detail);
+    const name = document.createElement('strong');
+    name.textContent = entry.name;
+    detail.append(name);
+    const ongoing = ['progressing','paused'].includes(entry.state) || entry.resumable;
+    if (ongoing) {
+      const progress = document.createElement('progress');
+      progress.setAttribute('aria-label','Progress for ' + entry.name);
+      if (entry.total > 0) {
+        progress.max = entry.total;
+        progress.value = entry.received;
+      }
+      detail.append(progress);
+    }
+    const message = document.createElement('p');
+    message.textContent = entry.notice || ({
+      progressing:prettySize(entry.received) + (entry.total > 0 ? ' of ' + prettySize(entry.total) : ''),
+      completed:'Complete · ' + prettySize(entry.received),
+      paused:'Paused', cancelled:'Canceled', interrupted:'Interrupted'
+    })[entry.state];
+    detail.append(message);
+    const actions = document.createElement('div');
+    actions.className = 'download-actions';
+    const buttons = entry.state === 'completed' ? [['open','Open'],['folder','Show in folder']]
+      : ongoing ? [
+        ...(entry.state === 'progressing' && entry.pausable !== false ? [['pause','Pause']] : entry.resumable ? [['resume','Resume']] : []),
+        ['cancel','Cancel']
+      ] : [];
+    for (const [key,label] of buttons) {
+      const button = downloadButton(entry,key,label);
+      if (entry.id === focus && key === action) restoreFocus = button;
+      actions.append(button);
+    }
+    listItem.append(actions);
+    fragment.append(listItem);
+  }
+  downloadsList.replaceChildren(fragment);
+  if (open) restoreFocus?.focus();
+});
+document.querySelector('#downloads-close').onclick = () => window.browser.action('download:hide');
+document.querySelector('#downloads-clear').onclick = () => window.browser.action('download:clear');
+pin.onclick = () => window.browser.action('download:pin');
+window.addEventListener('keydown',event => {
+  if (event.key === 'Escape') window.browser.action('download:hide');
+});
+const handle = document.querySelector('#downloads-handle');
+let lastPoint;
+handle.addEventListener('pointerdown',event => {
+  if (event.button !== 0 || event.target.closest('button')) return;
+  lastPoint = {x:event.screenX,y:event.screenY};
+  handle.setPointerCapture(event.pointerId);
+});
+handle.addEventListener('pointermove',event => {
+  if (!lastPoint) return;
+  const next = {x:event.screenX,y:event.screenY};
+  window.browser.action('download:move',{x:next.x-lastPoint.x,y:next.y-lastPoint.y});
+  lastPoint = next;
+});
+for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+  handle.addEventListener(event,() => { lastPoint = undefined; });
+}
+window.browser.action('download:ready');
+</script>
+</html>

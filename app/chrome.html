@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Nour Browser</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#153a33;--paper:#f6f2e9;--soft:#e1e9da;--line:#b8c7b9;--accent:#427665;--control-text:#153a33}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px system-ui,sans-serif}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+#tabs{height:40px;display:flex;align-items:end;gap:5px;padding:4px 10px 0;background:var(--soft)}
+.browser-logo{width:26px;height:26px;object-fit:contain;align-self:center;margin-right:4px;border-radius:7px}
+#tab-list{display:flex;gap:5px;min-width:0;overflow:auto;scrollbar-width:none}
+.tab{display:flex;min-width:86px;max-width:210px;border-radius:8px 8px 0 0;background:color-mix(in srgb,var(--soft),var(--accent) 15%)}
+.tab:has([aria-current=true]){background:var(--paper)}
+.tab button{background:none;border:0;padding:7px 9px}
+.tab button:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#new-tab,#address-bar button{border:0;border-radius:8px;background:transparent;font-size:19px;min-width:34px;height:34px}
+button:hover:not(:disabled){background:color-mix(in srgb,var(--paper),var(--accent) 22%)!important}
+button:disabled{opacity:.45;cursor:default}
+#address-bar{display:flex;align-items:center;gap:6px;padding:5px 10px;height:46px}
+#address{flex:1;min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:6px 10px}
+#bookmark[aria-pressed=true]{color:var(--accent)}
+#quit-browser:hover{color:#9f201d;background:#f4dfd9!important}
+#downloads-toggle{position:relative}
+#downloads-count{font-size:10px;vertical-align:top}
+#network-status{position:fixed;inset:auto 0 0;height:32px;display:flex;align-items:center;justify-content:flex-end;gap:18px;padding:0 14px;background:var(--soft);border-top:1px solid var(--line);font-size:12px}
+#network-status output{display:inline-block;min-width:75px;text-align:right;font-variant-numeric:tabular-nums;font-weight:650}
+</style>
+<nav id="tabs" aria-label="Tabs"><img class="browser-logo" src="nour-browser.png" alt="Nour Browser"><div id="tab-list"></div><button id="new-tab" type="button" aria-label="New tab" title="New tab (Ctrl+T)">+</button></nav>
+<form id="address-bar">
+<button type="button" id="back" aria-label="Back">‹</button>
+<button type="button" id="forward" aria-label="Forward">›</button>
+<button type="button" id="home" aria-label="Home">⌂</button>
+<input id="address" aria-label="Address bar" placeholder="Search Google or enter a website" autocomplete="off">
+<button type="button" id="bookmark" aria-label="Add to Favorites" title="Add to Favorites (Ctrl+B)" aria-pressed="false">☆</button>
+<button type="button" id="downloads-toggle" aria-label="Downloads" aria-expanded="false" title="Downloads (Ctrl+J)">↓<sup id="downloads-count"></sup></button>
+<button type="button" id="quit-browser" aria-label="Quit Nour Browser" title="Quit Nour Browser (Ctrl+Q)">×</button>
+</form>
+<footer id="network-status" aria-label="Network activity" title="Live traffic on the system’s primary network connection">
+<label>↓ Download <output id="download-speed" aria-live="off">— MB/s</output></label>
+<label>↑ Upload <output id="upload-speed" aria-live="off">— MB/s</output></label>
+</footer>
+<script>
+window.browser.onTheme(colors => {
+  for (const [role,color] of Object.entries(colors)) document.documentElement.style.setProperty('--' + role,color);
+});
+const downloadsToggle = document.querySelector('#downloads-toggle');
+window.browser.onDownloads(({open,running}) => {
+  downloadsToggle.setAttribute('aria-expanded',String(open));
+  document.querySelector('#downloads-count').textContent = running || '';
+});
+downloadsToggle.onclick = () => window.browser.action('download:toggle');
+const downloadSpeed = document.querySelector('#download-speed');
+const uploadSpeed = document.querySelector('#upload-speed');
+window.browser.onNetworkSpeed(speed => {
+  downloadSpeed.textContent = speed ? speed.download.toFixed(2) + ' MB/s' : '— MB/s';
+  uploadSpeed.textContent = speed ? speed.upload.toFixed(2) + ' MB/s' : '— MB/s';
+});
+const tabList = document.querySelector('#tab-list');
+const address = document.querySelector('#address');
+const bookmark = document.querySelector('#bookmark');
+let displayedTab;
+let displayedAddress;
+window.browser.onState(({tabs, active, url, back, forward, saved}) => {
+  tabList.replaceChildren();
+  for (const tab of tabs) {
+    const group = document.createElement('div');
+    group.className = 'tab';
+    const select = document.createElement('button');
+    select.textContent = tab.title;
+    select.title = tab.title;
+    select.setAttribute('aria-current', String(tab.id === active));
+    select.onclick = () => window.browser.action('select', tab.id);
+    const close = document.createElement('button');
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Close ' + tab.title);
+    close.onclick = () => window.browser.action('close', tab.id);
+    group.addEventListener('auxclick', event => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      window.browser.action('close', tab.id);
+    });
+    group.append(select, close);
+    tabList.append(group);
+  }
+  if (document.activeElement !== address || displayedTab !== active || displayedAddress !== url) address.value = url;
+  displayedTab = active;
+  displayedAddress = url;
+  document.querySelector('#back').disabled = !back;
+  document.querySelector('#forward').disabled = !forward;
+  bookmark.disabled = !url;
+  bookmark.textContent = saved ? '★' : '☆';
+  bookmark.setAttribute('aria-pressed', String(saved));
+  bookmark.title = saved ? 'Saved to Favorites' : 'Add to Favorites (Ctrl+B)';
+  bookmark.setAttribute('aria-label', bookmark.title);
+});
+document.querySelector('#address-bar').onsubmit = event => {
+  event.preventDefault();
+  window.browser.action('navigate', address.value);
+  address.blur();
+};
+for (const [id, action] of [['new-tab','new'],['back','back'],['forward','forward'],['home','home'],['bookmark','bookmark'],['quit-browser','quit']]) {
+  document.getElementById(id).onclick = () => window.browser.action(action);
+}
+window.browser.action('ready');
+</script>
+</html>

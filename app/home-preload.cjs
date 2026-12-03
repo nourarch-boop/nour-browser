@@ -1,0 +1,11 @@
+const {contextBridge, ipcRenderer} = require('electron');
+contextBridge.exposeInMainWorld('profileCloud', {
+  openVault: () => ipcRenderer.invoke('profile-cloud','vault-open'),
+  restoreVault: (profile,envelope) => ipcRenderer.invoke('profile-cloud','vault-restore',{profile,envelope}),
+  connect: () => ipcRenderer.invoke('profile-cloud', 'connect'),
+  backup: snapshot => ipcRenderer.invoke('profile-cloud', 'backup', snapshot),
+  restore: profile => ipcRenderer.invoke('profile-cloud', 'restore', profile)
+});
+contextBridge.exposeInMainWorld('webTypography', {
+  set: (font,weight,colors) => ipcRenderer.send('website-typography',font,weight,colors)
+});
