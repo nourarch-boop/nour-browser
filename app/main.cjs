@@ -713,7 +713,21 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
       await drive.importConfig(selection.filePaths[0]);
       return {ok:true, configured:true};
     }
-    if (action === 'connect') await drive.authorize();
+    if (action === 'connect') {
+      await drive.authorize();
+      let targetProfile = typeof data === 'string' ? data : '';
+      let snapshot = targetProfile ? await drive.restore(targetProfile, true) : null;
+      let envelope = targetProfile ? await drive.restoreVault(targetProfile) : null;
+      if (!snapshot && !envelope) {
+        snapshot = await drive.restoreLatest();
+        if (snapshot?.profile) {
+          targetProfile = snapshot.profile;
+          envelope = await drive.restoreVault(targetProfile);
+        }
+      }
+      if (envelope && !isEnvelope(envelope)) throw new Error('The cloud password vault is invalid.');
+      return {ok:true, profile: targetProfile || undefined, snapshot, envelope};
+    }
     else if (action === 'backup' && data?.version === 1 && typeof data.profile === 'string') {
       await drive.backup(data);
       const envelope = await store.read(data.profile);

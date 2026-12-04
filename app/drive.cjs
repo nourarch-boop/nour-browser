@@ -156,8 +156,30 @@ async function restore(profile, optional = false) {
   return request(drive + '/files/' + encodeURIComponent(file.id) + '?alt=media');
 }
 
+async function restoreLatest() {
+  const params = new URLSearchParams({
+    spaces: 'appDataFolder',
+    q: "name contains 'nour-browser-' and trashed = false",
+    fields: 'files(id,name,modifiedTime)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '20'
+  });
+  const list = (await request(drive + '/files?' + params)).files || [];
+  for (const file of list) {
+    try {
+      const data = await request(drive + '/files/' + encodeURIComponent(file.id) + '?alt=media');
+      if (data?.version === 1 && typeof data.profile === 'string' && data.profile.trim()
+          && data.profile.trim().toLowerCase() !== 'guest'
+          && !data.profile.startsWith('password-vault\n') && Array.isArray(data.favorites)) {
+        return data;
+      }
+    } catch {}
+  }
+  return null;
+}
+
 module.exports = {
-  authorize,backup,restore,hasConfig,importConfig,parseClientConfig,
+  authorize,backup,restore,restoreLatest,hasConfig,importConfig,parseClientConfig,
   isConnected:() => credential?.expires > Date.now(),
   backupVault:(profile,envelope) => backup({...envelope,profile:'password-vault\n'+profile}),
   restoreVault:profile => restore('password-vault\n'+profile,true)

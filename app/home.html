@@ -897,7 +897,7 @@ if (window.profileCloud) {
       if (!result.ok) throw new Error(result.message);
       if (!result.canceled) {
         selectDriveConfig.textContent = 'Change OAuth JSON';
-        cloudStatus.textContent = 'Google Drive OAuth JSON saved. Click Connect Google Drive to sign in.';
+        cloudStatus.textContent = 'Google Drive OAuth JSON saved. Click Connect Google Drive to sign in and download your favorites.';
       }
     } catch (error) {
       cloudStatus.textContent = error.message;
@@ -908,6 +908,14 @@ if (window.profileCloud) {
       profileForm.querySelector('button').disabled = false;
     }
   });
+  function ensureProfile(name) {
+    if (!name) return false;
+    if (!profiles.includes(name)) {
+      if (!write(profilesKey, [...profiles, name])) return false;
+      profiles = [...profiles, name];
+    }
+    return activeProfile === name ? true : activateProfile(name);
+  }
   async function cloudAction(action) {
     if (action !== 'connect' && !activeProfile) {
       cloudStatus.textContent = 'Create or select a named profile first.';
@@ -931,10 +939,23 @@ if (window.profileCloud) {
           if (!passwords.ok) throw new Error('Profile restored, but passwords could not be restored. ' + passwords.message);
         }
         cloudStatus.textContent = result.snapshot ? 'Restored ' + profile + ' from Google Drive.' : 'Restored the password vault for ' + profile + ' from Google Drive.';
+      } else if (action === 'connect') {
+        const targetProfile = result.profile || profile;
+        if ((result.snapshot || result.envelope) && targetProfile) {
+          if (!ensureProfile(targetProfile)) throw new Error('Connected to Google Drive, but this browser could not save the profile.');
+          if (result.snapshot) restoreCloudProfile(result.snapshot, targetProfile);
+          if (result.envelope) {
+            const passwords = await window.profileCloud.restoreVault(targetProfile, result.envelope);
+            if (!passwords.ok) throw new Error('Favorites downloaded, but passwords could not be restored. ' + passwords.message);
+          }
+          cloudStatus.textContent = result.snapshot
+            ? 'Connected to Google Drive and downloaded favorites for ' + targetProfile + '.'
+            : 'Connected to Google Drive and restored the password vault for ' + targetProfile + '.';
+        } else {
+          cloudStatus.textContent = 'Connected to Google Drive for this session. No backup found yet.';
+        }
       } else {
-        cloudStatus.textContent = action === 'backup'
-          ? 'Backed up ' + profile + ' to Google Drive.'
-          : 'Connected to Google Drive for this session.';
+        cloudStatus.textContent = 'Backed up ' + profile + ' to Google Drive.';
       }
     } catch (error) {
       cloudStatus.textContent = error.message;
