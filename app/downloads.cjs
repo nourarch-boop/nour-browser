@@ -61,10 +61,9 @@ function downloadManager(onChange,{testDirectory} = {}) {
       persist();
       refresh();
     });
-    panelOpen = true;
     refresh();
   }
-  function startExternal(name,run,{showPanel = true} = {}) {
+  function startExternal(name,run,{showPanel = false} = {}) {
     const id = randomUUID();
     const entry = {id,name,state:'progressing',received:0,total:0,pausable:false};
     const controller = new AbortController();

@@ -638,6 +638,19 @@ ipcMain.on('password-submitted', async (event, record) => {
   }
 });
 
+function mergeVaultRecords(localRecords, cloudRecords) {
+  const merged = [...localRecords];
+  let changed = false;
+  for (const item of cloudRecords) {
+    if (!item || typeof item.origin !== 'string' || typeof item.username !== 'string' || typeof item.password !== 'string') continue;
+    if (!merged.some(existing => existing.origin === item.origin && existing.username === item.username)) {
+      merged.push(item);
+      changed = true;
+    }
+  }
+  return {records: merged, changed};
+}
+
 ipcMain.handle('vault:dialog', async (event, action, value) => {
   const prompt = vaultPrompt;
   if (!prompt || event.sender !== prompt.dialogWindow.webContents
@@ -655,8 +668,24 @@ ipcMain.handle('vault:dialog', async (event, action, value) => {
   prompt.saving = true;
   try {
     if (!prompt.envelope && value.length < 12) return {ok:false,message:'Enter a passphrase of at least 12 characters.'};
-    const records = prompt.envelope ? await decrypt(prompt.profile,value,prompt.envelope) : [];
+    let records = prompt.envelope ? await decrypt(prompt.profile,value,prompt.envelope) : [];
     if (vaultPrompt !== prompt) return {ok:false};
+    let mergedCloud = false;
+    let pending = await store.readPending(prompt.profile);
+    if (!pending && drive.isConnected()) {
+      try { pending = await drive.restoreVault(prompt.profile); } catch {}
+    }
+    if (pending && isEnvelope(pending) && JSON.stringify(pending) !== JSON.stringify(prompt.envelope)) {
+      try {
+        const cloudRecords = await decrypt(prompt.profile,value,pending);
+        const result = mergeVaultRecords(records, cloudRecords);
+        records = result.records;
+        mergedCloud = result.changed || Boolean(await store.readPending(prompt.profile));
+        await store.clearPending(prompt.profile);
+      } catch {
+        // Cloud vault uses a different passphrase; keep local passwords untouched.
+      }
+    }
     if (prompt.record) {
       const record = prompt.record;
       const next = records.filter(item => item.origin !== record.origin || item.username !== record.username);
@@ -672,6 +701,15 @@ ipcMain.handle('vault:dialog', async (event, action, value) => {
         }
       }
       return {ok:true,notice:drive.isConnected() ? '' : 'Saved on this PC. Use Back up profile to save an encrypted copy to Google Drive.'};
+    }
+    if (mergedCloud) {
+      const encrypted = await encrypt(prompt.profile,value,records);
+      if (vaultPrompt !== prompt) return {ok:false};
+      await store.write(prompt.profile,encrypted);
+      prompt.envelope = encrypted;
+      if (drive.isConnected()) {
+        try { await drive.backupVault(prompt.profile,encrypted); } catch {}
+      }
     }
     prompt.records = records;
     return {ok:true,records:records.map(({origin,username},index) => ({origin,username,index}))};
@@ -699,6 +737,21 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
   if (action === 'config-status') {
     return {ok:true, configured: await drive.hasConfig()};
   }
+  if (action === 'sync') {
+    if (!drive.isConnected() || cloudBusy) return {ok:true, skipped:true};
+    if (data?.version !== 1 || typeof data.profile !== 'string' || !data.profile) return {ok:false, message:'Invalid sync payload.'};
+    cloudBusy = true;
+    try {
+      await drive.backup(data);
+      const envelope = await store.read(data.profile);
+      if (envelope && !(await store.readPending(data.profile))) await drive.backupVault(data.profile, envelope);
+      return {ok:true};
+    } catch (error) {
+      return {ok:false, message:error.message};
+    } finally {
+      cloudBusy = false;
+    }
+  }
   if (cloudBusy) return {ok:false, message:'A Google Drive operation is already running.'};
   cloudBusy = true;
   try {
@@ -721,27 +774,60 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
       if (!snapshot && !envelope) {
         snapshot = await drive.restoreLatest();
         if (snapshot?.profile) {
-          targetProfile = snapshot.profile;
-          envelope = await drive.restoreVault(targetProfile);
+          if (!targetProfile) targetProfile = snapshot.profile;
+          envelope = await drive.restoreVault(snapshot.profile);
         }
       }
       if (envelope && !isEnvelope(envelope)) throw new Error('The cloud password vault is invalid.');
-      return {ok:true, profile: targetProfile || undefined, snapshot, envelope};
+      let vaultState = 'none';
+      if (targetProfile) {
+        const localEnvelope = await store.read(targetProfile);
+        if (envelope) {
+          if (!localEnvelope) {
+            await store.write(targetProfile, envelope);
+            vaultState = 'downloaded';
+          } else if (JSON.stringify(localEnvelope) !== JSON.stringify(envelope)) {
+            await store.writePending(targetProfile, envelope);
+            vaultState = 'pending-merge';
+          } else {
+            vaultState = 'synced';
+          }
+        } else if (localEnvelope) {
+          await drive.backupVault(targetProfile, localEnvelope);
+          vaultState = 'uploaded';
+        }
+      }
+      return {ok:true, profile: targetProfile || undefined, snapshot, vaultState};
     }
     else if (action === 'backup' && data?.version === 1 && typeof data.profile === 'string') {
       await drive.backup(data);
       const envelope = await store.read(data.profile);
-      if (envelope) await drive.backupVault(data.profile,envelope);
+      if (envelope && !(await store.readPending(data.profile))) await drive.backupVault(data.profile,envelope);
     } else if (action === 'restore' && typeof data === 'string') {
       const snapshot = await drive.restore(data,true);
       const envelope = await drive.restoreVault(data);
       if (!snapshot && !envelope) throw new Error('No Google Drive backup was found for this profile name.');
       if (envelope && !isEnvelope(envelope)) throw new Error('The cloud password vault is invalid.');
-      return {ok:true,snapshot,envelope};
+      let vaultState = 'none';
+      if (envelope) {
+        const localEnvelope = await store.read(data);
+        if (!localEnvelope) {
+          await store.write(data, envelope);
+          vaultState = 'downloaded';
+        } else if (JSON.stringify(localEnvelope) !== JSON.stringify(envelope)) {
+          await store.writePending(data, envelope);
+          vaultState = 'pending-merge';
+        } else {
+          vaultState = 'synced';
+        }
+      }
+      return {ok:true,snapshot,vaultState};
     } else if (action === 'vault-restore' && typeof data?.profile === 'string' && isEnvelope(data.envelope)
         && data.profile === await selectedProfile()) {
       if (vaultPrompt || openingVault) throw new Error('Close the password vault before restoring it.');
-      await store.write(data.profile,data.envelope);
+      const localEnvelope = await store.read(data.profile);
+      if (!localEnvelope) await store.write(data.profile,data.envelope);
+      else if (JSON.stringify(localEnvelope) !== JSON.stringify(data.envelope)) await store.writePending(data.profile,data.envelope);
     }
     else return {ok:false, message:'Invalid Google Drive operation.'};
     return {ok:true};
@@ -1087,6 +1173,8 @@ app.whenReady().then(async () => {
   assert.equal(downloads.snapshot().entries[0]?.state,'completed');
   assert.equal(readFileSync(path.join(app.getPath('userData'),'test-downloads','nour-test.txt'),'utf8'),
     'Nour Browser download test');
+  assert.equal(downloadsView.getVisible(),false);
+  await downloads.action('toggle');
   assert.equal(downloadsView.getVisible(),true);
   assert.equal(await downloadsView.webContents.executeJavaScript("document.querySelector('#downloads-list').textContent.includes('nour-test.txt')"),true);
   assert.equal(attachedView.getBounds().width,window.getContentBounds().width);

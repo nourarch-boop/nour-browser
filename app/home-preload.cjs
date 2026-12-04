@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('profileCloud', {
   configStatus: () => ipcRenderer.invoke('profile-cloud', 'config-status'),
   selectConfig: () => ipcRenderer.invoke('profile-cloud', 'select-config'),
   connect: profile => ipcRenderer.invoke('profile-cloud', 'connect', profile),
+  sync: snapshot => ipcRenderer.invoke('profile-cloud', 'sync', snapshot),
   backup: snapshot => ipcRenderer.invoke('profile-cloud', 'backup', snapshot),
   restore: profile => ipcRenderer.invoke('profile-cloud', 'restore', profile)
 });

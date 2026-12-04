@@ -452,9 +452,24 @@ function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
   catch { return fallback; }
 }
+let cloudConnected = false;
+let cloudSyncTimer;
+let suppressCloudSync = false;
+function scheduleCloudSync() {
+  if (!cloudConnected || suppressCloudSync || !activeProfile || !window.profileCloud?.sync) return;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(() => {
+    cloudSyncTimer = undefined;
+    if (!cloudConnected || !activeProfile) return;
+    void window.profileCloud.sync({version:1, profile:activeProfile, favorites, folders, appearance});
+  }, 1500);
+}
 function write(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
-  catch { return false; }
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    if (/(?:^|:)fieldnote-(?:favorites|folders|theme)$/.test(key)) scheduleCloudSync();
+    return true;
+  } catch { return false; }
 }
 const profilesKey = 'nour-browser-profiles';
 const activeProfileKey = 'nour-browser-active-profile';
@@ -910,8 +925,18 @@ if (window.profileCloud) {
   });
   function ensureProfile(name) {
     if (!name) return false;
-    if (!profiles.includes(name)) {
-      if (!write(profilesKey, [...profiles, name])) return false;
+    const creating = !profiles.includes(name);
+    if (creating) {
+      const carryFavorites = [...favorites];
+      const carryFolders = [...folders];
+      const carryAppearance = appearance;
+      suppressCloudSync = true;
+      const saved = write(profileKey('fieldnote-favorites', name), carryFavorites)
+        && write(profileKey('fieldnote-folders', name), carryFolders)
+        && write(profileKey('fieldnote-theme', name), carryAppearance)
+        && write(profilesKey, [...profiles, name]);
+      suppressCloudSync = false;
+      if (!saved) return false;
       profiles = [...profiles, name];
     }
     return activeProfile === name ? true : activateProfile(name);
@@ -923,7 +948,6 @@ if (window.profileCloud) {
     }
     const profile = activeProfile;
     const snapshot = {version:1, profile, favorites, folders, appearance};
-    if (action === 'restore' && !window.confirm('Replace favorites, folders, appearance, and any backed-up passwords in ' + profile + ' with its Google Drive backup?')) return;
     cloudAccount.disabled = true;
     profileSelect.disabled = true;
     profileName.disabled = true;
@@ -932,27 +956,34 @@ if (window.profileCloud) {
     try {
       const result = await window.profileCloud[action](action === 'backup' ? snapshot : profile);
       if (!result.ok) throw new Error(result.message);
-      if (action === 'restore') {
-        if (result.snapshot) restoreCloudProfile(result.snapshot, profile);
-        if (result.envelope) {
-          const passwords = await window.profileCloud.restoreVault(profile,result.envelope);
-          if (!passwords.ok) throw new Error('Profile restored, but passwords could not be restored. ' + passwords.message);
-        }
-        cloudStatus.textContent = result.snapshot ? 'Restored ' + profile + ' from Google Drive.' : 'Restored the password vault for ' + profile + ' from Google Drive.';
-      } else if (action === 'connect') {
+      cloudConnected = true;
+      if (action === 'restore' || action === 'connect') {
         const targetProfile = result.profile || profile;
-        if ((result.snapshot || result.envelope) && targetProfile) {
-          if (!ensureProfile(targetProfile)) throw new Error('Connected to Google Drive, but this browser could not save the profile.');
-          if (result.snapshot) restoreCloudProfile(result.snapshot, targetProfile);
-          if (result.envelope) {
-            const passwords = await window.profileCloud.restoreVault(targetProfile, result.envelope);
-            if (!passwords.ok) throw new Error('Favorites downloaded, but passwords could not be restored. ' + passwords.message);
+        let merged = false;
+        if (targetProfile) {
+          if (action === 'connect' && !ensureProfile(targetProfile)) {
+            throw new Error('Connected to Google Drive, but this browser could not save the profile.');
           }
-          cloudStatus.textContent = result.snapshot
-            ? 'Connected to Google Drive and downloaded favorites for ' + targetProfile + '.'
-            : 'Connected to Google Drive and restored the password vault for ' + targetProfile + '.';
+          if (result.snapshot) {
+            mergeCloudProfile(result.snapshot, targetProfile);
+            merged = true;
+          }
+          const synced = await window.profileCloud.sync({version:1, profile:targetProfile, favorites, folders, appearance});
+          if (!synced.ok && !synced.skipped) throw new Error('Merged locally, but could not sync back to Google Drive: ' + synced.message);
+          const vaultNote = result.vaultState === 'pending-merge'
+            ? ' Open Saved passwords to merge cloud passwords with your local ones.'
+            : '';
+          if (action === 'connect') {
+            cloudStatus.textContent = merged
+              ? 'Connected and synced favorites for ' + targetProfile + ' (existing favorites kept).' + vaultNote
+              : 'Connected and synced ' + targetProfile + ' to Google Drive.' + vaultNote;
+          } else {
+            cloudStatus.textContent = merged
+              ? 'Merged cloud favorites with ' + targetProfile + ' and synced to Google Drive.' + vaultNote
+              : 'Synced ' + targetProfile + ' with Google Drive.' + vaultNote;
+          }
         } else {
-          cloudStatus.textContent = 'Connected to Google Drive for this session. No backup found yet.';
+          cloudStatus.textContent = 'Connected to Google Drive. Create a profile to sync your favorites.';
         }
       } else {
         cloudStatus.textContent = 'Backed up ' + profile + ' to Google Drive.';
@@ -971,9 +1002,9 @@ if (window.profileCloud) {
   }
 }
 
-function restoreCloudProfile(snapshot, profile) {
+function mergeCloudProfile(snapshot, profile) {
   const settings = snapshot?.appearance;
-  if (snapshot?.version !== 1 || snapshot.profile !== profile || !settings
+  if (snapshot?.version !== 1 || typeof snapshot.profile !== 'string' || !snapshot.profile.trim() || !settings
       || !Object.hasOwn(fonts, settings.font) || !Object.hasOwn(fonts, settings.heading)
       || ![...Object.keys(presets), 'custom'].includes(settings.palette)
       || (settings.groupFont !== undefined && !Object.hasOwn(groupFonts,settings.groupFont))
@@ -988,17 +1019,33 @@ function restoreCloudProfile(snapshot, profile) {
            && (item.customIcon === undefined || isCustomIcon(item.customIcon)))) {
     throw new Error('This Google Drive backup is invalid or incompatible.');
   }
-  const previous = [['fieldnote-favorites', favorites], ['fieldnote-folders', folders], ['fieldnote-theme', appearance]];
-  const restored = [snapshot.favorites, snapshot.folders, settings];
-  for (const [index, [key]] of previous.entries()) {
-    if (write(profileKey(key, profile), restored[index])) continue;
-    for (const [oldKey, oldValue] of previous.slice(0,index)) write(profileKey(oldKey, profile), oldValue);
-    throw new Error('Nour Browser could not save the restored profile.');
+  const mergedFolders = [...folders];
+  for (const folder of snapshot.folders) {
+    if (!mergedFolders.includes(folder)) mergedFolders.push(folder);
   }
-  favorites = snapshot.favorites;
-  folders = snapshot.folders;
-  applyAppearance(settings);
-  openFolder('');
+  const mergedFavorites = [...favorites];
+  const existingUrls = new Set(mergedFavorites.map(item => item.url));
+  for (const item of snapshot.favorites) {
+    if (!existingUrls.has(item.url)) {
+      mergedFavorites.push(item);
+      existingUrls.add(item.url);
+    }
+  }
+  const previous = [['fieldnote-favorites', favorites], ['fieldnote-folders', folders]];
+  const restored = [mergedFavorites, mergedFolders];
+  suppressCloudSync = true;
+  try {
+    for (const [index, [key]] of previous.entries()) {
+      if (write(profileKey(key, profile), restored[index])) continue;
+      for (const [oldKey, oldValue] of previous.slice(0,index)) write(profileKey(oldKey, profile), oldValue);
+      throw new Error('Nour Browser could not save the merged profile.');
+    }
+  } finally {
+    suppressCloudSync = false;
+  }
+  favorites = mergedFavorites;
+  folders = mergedFolders;
+  render();
 }
 
 const appearanceDialog = document.querySelector('#appearance-dialog');

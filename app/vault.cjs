@@ -52,30 +52,34 @@ async function decrypt(profile,passphrase,envelope) {
 }
 function vaultStore(root) {
   const directory = path.join(root,'password-vaults');
-  const file = profile => path.join(directory,createHash('sha256').update(profile).digest('hex')+'.json');
-  return {
-    async read(profile) {
-      try {
-        const data = JSON.parse(await readFile(file(profile),'utf8'));
-        if (!isEnvelope(data)) throw new Error('The password vault format is invalid.');
-        return data;
-      } catch (error) {
-        if (error.code === 'ENOENT') return null;
-        throw error;
-      }
-    },
-    async write(profile,envelope) {
-      if (!isEnvelope(envelope)) throw new Error('The encrypted vault is invalid or too large.');
-      await mkdir(directory,{recursive:true,mode:0o700});
-      const target = file(profile);
-      const temporary = target + '.' + randomBytes(8).toString('hex');
-      try {
-        await writeFile(temporary,JSON.stringify(envelope),{mode:0o600,flag:'wx'});
-        await rename(temporary,target);
-      } finally {
-        await rm(temporary,{force:true});
-      }
+  const file = (profile,suffix = '.json') => path.join(directory,createHash('sha256').update(profile).digest('hex')+suffix);
+  async function readAt(target) {
+    try {
+      const data = JSON.parse(await readFile(target,'utf8'));
+      if (!isEnvelope(data)) throw new Error('The password vault format is invalid.');
+      return data;
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
     }
+  }
+  async function writeAt(target,envelope) {
+    if (!isEnvelope(envelope)) throw new Error('The encrypted vault is invalid or too large.');
+    await mkdir(directory,{recursive:true,mode:0o700});
+    const temporary = target + '.' + randomBytes(8).toString('hex');
+    try {
+      await writeFile(temporary,JSON.stringify(envelope),{mode:0o600,flag:'wx'});
+      await rename(temporary,target);
+    } finally {
+      await rm(temporary,{force:true});
+    }
+  }
+  return {
+    read: profile => readAt(file(profile)),
+    write: (profile,envelope) => writeAt(file(profile),envelope),
+    readPending: profile => readAt(file(profile,'.cloud.json')),
+    writePending: (profile,envelope) => writeAt(file(profile,'.cloud.json'),envelope),
+    clearPending: profile => rm(file(profile,'.cloud.json'),{force:true})
   };
 }
 module.exports = {vaultStore,isEnvelope,encrypt,decrypt};
