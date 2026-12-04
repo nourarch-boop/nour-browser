@@ -176,7 +176,66 @@ function installYouTubeDownloadButton(onDownload,isVideoPage,onPlaying,onEnded) 
   window.addEventListener('popstate',schedule);
 }
 
+function installYouTubeShortcuts(leaveExpanded) {
+  function isTypingTarget(event) {
+    return event.composedPath().some(node =>
+      node instanceof Element && (
+        node.matches('input,textarea,select,[contenteditable=""],[contenteditable="true"],[role="textbox"]')
+        || node.isContentEditable
+      )
+    );
+  }
+  window.addEventListener('keydown', event => {
+    if (!event.isTrusted || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isTypingTarget(event)) return;
+    const key = event.code === 'KeyF' || event.key.toLowerCase() === 'f' ? 'f'
+      : event.code === 'KeyN' || event.key.toLowerCase() === 'n' ? 'n'
+      : event.code === 'KeyP' || event.key.toLowerCase() === 'p' ? 'p'
+      : '';
+    if (!key) return;
+    const player = document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player')
+      || document.querySelector('#movie_player.html5-video-player');
+    if (!player) return;
+
+    if (key === 'f') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (document.querySelector('video[data-nour-expanded]')) {
+        leaveExpanded();
+        return;
+      }
+      const fsBtn = player.querySelector('.ytp-fullscreen-button');
+      if (fsBtn && fsBtn.offsetParent !== null) {
+        fsBtn.click();
+      } else if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else {
+        (player.querySelector('video') || player).requestFullscreen?.().catch(() => {});
+      }
+    } else if (key === 'n') {
+      const nextBtn = player.querySelector('.ytp-next-button')
+        || document.querySelector('#navigation-button-down button');
+      if (nextBtn) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        nextBtn.click();
+      }
+    } else if (key === 'p') {
+      const prevBtn = player.querySelector('.ytp-prev-button')
+        || document.querySelector('#navigation-button-up button');
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (prevBtn && prevBtn.offsetParent !== null && prevBtn.getAttribute('aria-disabled') !== 'true') {
+        prevBtn.click();
+      } else {
+        history.back();
+      }
+    }
+  }, {capture:true});
+}
+
 if (location.protocol === 'https:' && ['youtube.com','www.youtube.com','m.youtube.com','www.youtube-nocookie.com'].includes(location.hostname)) {
+  installYouTubeShortcuts(leaveVideo);
   installYouTubeDownloadButton(() => ipcRenderer.send('youtube:open-picker'),() =>
     (location.pathname === '/watch' && /^[\w-]{11}$/.test(new URLSearchParams(location.search).get('v') || ''))
     || /^\/(shorts|live|embed)\/[\w-]{11}\/?$/.test(location.pathname),
