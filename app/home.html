@@ -457,13 +457,18 @@ function read(key, fallback) {
 let cloudConnected = false;
 let cloudSyncTimer;
 let suppressCloudSync = false;
+let lastAutoSync = '';
+function noteCloudSync() {
+  lastAutoSync = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+}
 function scheduleCloudSync() {
   if (!cloudConnected || suppressCloudSync || !activeProfile || !window.profileCloud?.sync) return;
   clearTimeout(cloudSyncTimer);
-  cloudSyncTimer = setTimeout(() => {
+  cloudSyncTimer = setTimeout(async () => {
     cloudSyncTimer = undefined;
     if (!cloudConnected || !activeProfile) return;
-    void window.profileCloud.sync({version:1, profile:activeProfile, favorites, folders, appearance});
+    const result = await window.profileCloud.sync({version:1, profile:activeProfile, favorites, folders, appearance});
+    if (result?.ok && !result.skipped) noteCloudSync();
   }, 1500);
 }
 function write(key, value) {
@@ -889,17 +894,31 @@ if (window.profileCloud) {
   const cloudStatus = document.querySelector('#cloud-status');
   const selectDriveConfig = document.querySelector('#select-drive-config');
   cloudAccount.hidden = false;
-  async function refreshDriveConfigStatus() {
+  async function refreshDriveConfigStatus(showHint = false) {
     try {
       const result = await window.profileCloud.configStatus();
-      if (result?.ok) selectDriveConfig.textContent = result.configured ? 'Change OAuth JSON' : 'Select OAuth JSON';
+      if (result?.ok) {
+        selectDriveConfig.textContent = result.configured ? 'Change OAuth JSON' : 'Select OAuth JSON';
+        cloudConnected = Boolean(result.connected);
+        if (showHint && cloudConnected && !cloudStatus.textContent) {
+          cloudStatus.textContent = 'Auto-backup is active (every 15 minutes).' + (lastAutoSync ? ' Last synced ' + lastAutoSync + '.' : '');
+        }
+      }
     } catch {}
   }
+  async function runPeriodicBackup() {
+    if (!cloudConnected || !activeProfile || !window.profileCloud?.sync) return;
+    try {
+      const result = await window.profileCloud.sync({version:1, profile:activeProfile, favorites, folders, appearance});
+      if (result?.ok && !result.skipped) noteCloudSync();
+    } catch {}
+  }
+  setInterval(() => { void runPeriodicBackup(); }, 15 * 60 * 1000);
   document.querySelector('#open-account').addEventListener('click', () => {
     cloudStatus.textContent = '';
-    refreshDriveConfigStatus();
+    refreshDriveConfigStatus(true);
   });
-  refreshDriveConfigStatus();
+  refreshDriveConfigStatus(false);
   document.querySelector('#open-password-vault').addEventListener('click', async () => {
     const result = await window.profileCloud.openVault();
     if (!result.ok) cloudStatus.textContent = result.message;
@@ -972,6 +991,7 @@ if (window.profileCloud) {
           }
           const synced = await window.profileCloud.sync({version:1, profile:targetProfile, favorites, folders, appearance});
           if (!synced.ok && !synced.skipped) throw new Error('Merged locally, but could not sync back to Google Drive: ' + synced.message);
+          noteCloudSync();
           const vaultNote = result.vaultState === 'pending-merge'
             ? ' Open Saved passwords to merge cloud passwords with your local ones.'
             : '';
@@ -988,6 +1008,7 @@ if (window.profileCloud) {
           cloudStatus.textContent = 'Connected to Google Drive. Create a profile to sync your favorites.';
         }
       } else {
+        noteCloudSync();
         cloudStatus.textContent = 'Backed up ' + profile + ' to Google Drive.';
       }
     } catch (error) {

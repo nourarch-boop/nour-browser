@@ -735,16 +735,16 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
     }
   }
   if (action === 'config-status') {
-    return {ok:true, configured: await drive.hasConfig()};
+    return {ok:true, configured: await drive.hasConfig(), connected: await drive.canAutoSync()};
   }
   if (action === 'sync') {
-    if (!drive.isConnected() || cloudBusy) return {ok:true, skipped:true};
+    if (!(await drive.canAutoSync()) || cloudBusy) return {ok:true, skipped:true};
     if (data?.version !== 1 || typeof data.profile !== 'string' || !data.profile) return {ok:false, message:'Invalid sync payload.'};
     cloudBusy = true;
     try {
-      await drive.backup(data);
+      await drive.backup(data, {interactive:false});
       const envelope = await store.read(data.profile);
-      if (envelope && !(await store.readPending(data.profile))) await drive.backupVault(data.profile, envelope);
+      if (envelope && !(await store.readPending(data.profile))) await drive.backupVault(data.profile, envelope, {interactive:false});
       return {ok:true};
     } catch (error) {
       return {ok:false, message:error.message};

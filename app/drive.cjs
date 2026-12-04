@@ -1,8 +1,8 @@
 const {randomBytes, createHash} = require('node:crypto');
 const {createServer} = require('node:http');
-const {mkdir, readFile, writeFile} = require('node:fs/promises');
+const {mkdir, readFile, rm, writeFile} = require('node:fs/promises');
 const path = require('node:path');
-const {app, shell} = require('electron');
+const {app, safeStorage, shell} = require('electron');
 
 const scope = 'https://www.googleapis.com/auth/drive.appdata';
 const drive = 'https://www.googleapis.com/drive/v3';
@@ -12,6 +12,43 @@ let connecting;
 
 function configPath() {
   return path.join(app.getPath('userData'), 'google-drive-client.json');
+}
+
+function tokenPath() {
+  return path.join(app.getPath('userData'), 'google-drive-token.json');
+}
+
+async function readSavedToken() {
+  try {
+    const stored = JSON.parse(await readFile(tokenPath(), 'utf8'));
+    if (stored?.encrypted) {
+      if (!safeStorage?.isEncryptionAvailable?.()) return null;
+      return JSON.parse(safeStorage.decryptString(Buffer.from(stored.data, 'base64')));
+    }
+    return stored && typeof stored === 'object' ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSavedToken(tokenData) {
+  const destination = tokenPath();
+  await mkdir(path.dirname(destination), {recursive: true});
+  const payload = safeStorage?.isEncryptionAvailable?.()
+    ? {encrypted: true, data: safeStorage.encryptString(JSON.stringify(tokenData)).toString('base64')}
+    : {encrypted: false, ...tokenData};
+  await writeFile(destination, JSON.stringify(payload), {encoding: 'utf8', mode: 0o600});
+}
+
+async function clearSavedToken() {
+  credential = undefined;
+  await rm(tokenPath(), {force: true}).catch(() => {});
+}
+
+async function canAutoSync() {
+  if (credential?.expires > Date.now() || credential?.refreshToken) return true;
+  const saved = await readSavedToken();
+  return Boolean(saved?.refreshToken || (saved?.token && saved?.expires > Date.now()));
 }
 
 function parseClientConfig(raw) {
@@ -44,11 +81,51 @@ async function importConfig(sourcePath) {
   const destination = configPath();
   await mkdir(path.dirname(destination), {recursive: true});
   await writeFile(destination, raw, {encoding: 'utf8', mode: 0o600});
-  credential = undefined;
+  await clearSavedToken();
 }
 
-async function authorize() {
+async function refreshToken(refreshTokenValue) {
+  const client = parseClientConfig(await readFile(configPath(), 'utf8'));
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    body: new URLSearchParams({
+      client_id: client.client_id,
+      client_secret: client.client_secret,
+      refresh_token: refreshTokenValue,
+      grant_type: 'refresh_token'
+    }),
+    signal: AbortSignal.timeout(20_000)
+  });
+  if (!response.ok) {
+    if (response.status === 400 || response.status === 401) await clearSavedToken();
+    throw new Error('Google Drive session expired. Click Connect Google Drive to sign in again.');
+  }
+  const result = await response.json();
+  credential = {
+    token: result.access_token,
+    expires: Date.now() + (result.expires_in - 30) * 1000,
+    refreshToken: result.refresh_token || refreshTokenValue
+  };
+  await writeSavedToken(credential).catch(() => {});
+  return credential.token;
+}
+
+async function authorize({interactive = true} = {}) {
   if (credential?.expires > Date.now()) return credential.token;
+  if (!credential) {
+    const saved = await readSavedToken();
+    if (saved) credential = saved;
+    if (credential?.expires > Date.now()) return credential.token;
+  }
+  if (credential?.refreshToken) {
+    if (connecting) return connecting;
+    connecting = refreshToken(credential.refreshToken).catch(error => {
+      if (!interactive) throw error;
+      return signIn();
+    }).finally(() => { connecting = null; });
+    return connecting;
+  }
+  if (!interactive) throw new Error('Google Drive is not connected.');
   if (connecting) return connecting;
   connecting = signIn().finally(() => { connecting = null; });
   return connecting;
@@ -87,7 +164,8 @@ async function signIn() {
         const redirect = 'http://127.0.0.1:' + server.address().port + '/oauth';
         const params = new URLSearchParams({
           client_id:client.client_id, redirect_uri:redirect, response_type:'code', scope,
-          state, code_challenge:challenge, code_challenge_method:'S256', prompt:'select_account'
+          state, code_challenge:challenge, code_challenge_method:'S256',
+          access_type:'offline', prompt:'consent select_account'
         });
         shell.openExternal('https://accounts.google.com/o/oauth2/v2/auth?' + params).catch(reject);
       });
@@ -101,7 +179,13 @@ async function signIn() {
     });
     if (!response.ok) throw new Error('Google could not complete sign-in. Try connecting again.');
     const result = await response.json();
-    credential = {token:result.access_token,expires:Date.now()+(result.expires_in-30)*1000};
+    const existingRefresh = credential?.refreshToken;
+    credential = {
+      token:result.access_token,
+      expires:Date.now()+(result.expires_in-30)*1000,
+      refreshToken:result.refresh_token || existingRefresh
+    };
+    await writeSavedToken(credential).catch(() => {});
     return credential.token;
   } finally {
     server.close();
@@ -110,12 +194,13 @@ async function signIn() {
 }
 
 async function request(url, options = {}) {
-  const token = await authorize();
-  const response = await fetch(url, {...options,
-    headers:{...options.headers, Authorization:'Bearer ' + token},
+  const {interactive = true, ...fetchOptions} = options;
+  const token = await authorize({interactive});
+  const response = await fetch(url, {...fetchOptions,
+    headers:{...fetchOptions.headers, Authorization:'Bearer ' + token},
     signal:AbortSignal.timeout(25_000)
   });
-  if (response.status === 401) credential = undefined;
+  if (response.status === 401 && credential) credential = {...credential, expires: 0};
   if (response.status === 403) throw new Error('Google Drive denied access. Check that the Drive API is enabled in your Google Cloud project and that your account can use the app.');
   if (!response.ok) throw new Error('Google Drive request failed (' + response.status + ').');
   return response.json();
@@ -125,17 +210,18 @@ function filename(profile) {
   return 'nour-browser-' + createHash('sha256').update(profile).digest('hex') + '.json';
 }
 
-async function findBackup(profile) {
+async function findBackup(profile, options = {}) {
   const name = filename(profile);
   const params = new URLSearchParams({spaces:'appDataFolder',q:"name = '" + name + "' and trashed = false",
     fields:'files(id,modifiedTime)',orderBy:'modifiedTime desc',pageSize:'1'});
-  return (await request(drive + '/files?' + params)).files[0];
+  return (await request(drive + '/files?' + params, options)).files[0];
 }
 
-async function backup(snapshot) {
-  const existing = await findBackup(snapshot.profile);
+async function backup(snapshot, options = {}) {
+  const existing = await findBackup(snapshot.profile, options);
   if (existing) {
     await request(uploads + '/files/' + encodeURIComponent(existing.id) + '?uploadType=media&fields=id', {
+      ...options,
       method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(snapshot)
     });
     return;
@@ -145,6 +231,7 @@ async function backup(snapshot) {
   const body = part({name:filename(snapshot.profile),parents:['appDataFolder'],mimeType:'application/json'})
     + part(snapshot) + '--' + boundary + '--\r\n';
   await request(uploads + '/files?uploadType=multipart&fields=id', {
+    ...options,
     method:'POST',headers:{'Content-Type':'multipart/related; boundary=' + boundary},body
   });
 }
@@ -179,8 +266,8 @@ async function restoreLatest() {
 }
 
 module.exports = {
-  authorize,backup,restore,restoreLatest,hasConfig,importConfig,parseClientConfig,
-  isConnected:() => credential?.expires > Date.now(),
-  backupVault:(profile,envelope) => backup({...envelope,profile:'password-vault\n'+profile}),
+  authorize,backup,restore,restoreLatest,hasConfig,importConfig,parseClientConfig,canAutoSync,
+  isConnected:() => credential?.expires > Date.now() || Boolean(credential?.refreshToken),
+  backupVault:(profile,envelope,options) => backup({...envelope,profile:'password-vault\n'+profile},options),
   restoreVault:profile => restore('password-vault\n'+profile,true)
 };
