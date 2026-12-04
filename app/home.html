@@ -291,9 +291,13 @@ section{padding-top:28px}
 #items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,max(140px, (100% - 48px) / 5)),1fr));gap:12px;padding:0;list-style:none}
 li{position:relative;display:grid;min-height:116px;padding:8px;background:var(--soft);border:1px solid var(--line);border-radius:12px;min-width:0}
 li a{color:inherit;text-decoration:none;font-weight:650;overflow-wrap:anywhere}
-.favorite-card{min-height:164px;background:transparent;border:0}
-.favorite-card[draggable=true]{cursor:grab}
-.favorite-card.drop-target{outline:2px solid var(--accent);outline-offset:2px}
+.favorite-card{min-height:164px;background:transparent;border:0;user-select:none;touch-action:none}
+.favorite-card .favorite-link{cursor:grab}
+.favorite-card.dragging{opacity:.22}
+.favorite-card.dragging .favorite-icon{transform:none;box-shadow:none}
+.drag-ghost{position:fixed;z-index:1000;pointer-events:none;margin:0;list-style:none;opacity:.94;transform:scale(1.06);filter:drop-shadow(0 14px 26px rgba(0,0,0,.22))}
+.drag-ghost .remove-favorite,.drag-ghost .edit-favorite-icon{display:none}
+body.reordering,body.reordering *{cursor:grabbing!important;user-select:none!important}
 .favorite-link,.tile-button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;min-width:0;width:100%}
 .group-name{font-family:var(--group-font,Outfit,system-ui,sans-serif);font-weight:var(--group-weight,400);letter-spacing:var(--group-tracking,.025em)}
 .folder-tile .group-name,#appearance-preview .preview-folder .group-name{font-size:1.125rem}
@@ -699,41 +703,74 @@ function tile(label, symbol, action, shortcut = false) {
   row.append(button);
   items.append(row);
 }
-let draggedFavorite;
+let suppressFavoriteClickUntil = 0;
 function enableFavoriteDrag(row, favorite) {
   row.classList.add('favorite-card');
-  row.draggable = true;
-  row.addEventListener('dragstart', event => {
-    draggedFavorite = favorite;
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', favorite.name);
-  });
-  row.addEventListener('dragend', () => { draggedFavorite = undefined; });
-  row.addEventListener('dragover', event => {
-    if (!draggedFavorite || draggedFavorite === favorite) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    row.classList.add('drop-target');
-  });
-  row.addEventListener('dragleave', event => {
-    if (!event.relatedTarget || !row.contains(event.relatedTarget)) row.classList.remove('drop-target');
-  });
-  row.addEventListener('drop', event => {
-    if (!draggedFavorite || draggedFavorite === favorite) return;
-    event.preventDefault();
-    const from = favorites.indexOf(draggedFavorite);
-    const to = favorites.indexOf(favorite);
-    favorites.splice(from, 1);
-    favorites.splice(to, 0, draggedFavorite);
-    draggedFavorite = undefined;
-    const saved = write(profileKey('fieldnote-favorites'), favorites);
-    render();
-    status.textContent = saved ? 'Favorites reordered.' : 'Order changed for this session.';
+  row._favorite = favorite;
+  row.addEventListener('dragstart', event => event.preventDefault());
+  row.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || event.target.closest('button')) return;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let active = false;
+    let ghost;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    function onMove(moveEvent) {
+      if (!active) {
+        if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 6) return;
+        active = true;
+        const rect = row.getBoundingClientRect();
+        offsetX = startX - rect.left;
+        offsetY = startY - rect.top;
+        ghost = row.cloneNode(true);
+        ghost.classList.add('drag-ghost');
+        ghost.style.width = rect.width + 'px';
+        ghost.style.height = rect.height + 'px';
+        ghost.style.left = rect.left + 'px';
+        ghost.style.top = rect.top + 'px';
+        document.body.append(ghost);
+        row.classList.add('dragging');
+        document.body.classList.add('reordering');
+      }
+      ghost.style.left = (moveEvent.clientX - offsetX) + 'px';
+      ghost.style.top = (moveEvent.clientY - offsetY) + 'px';
+      const target = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)?.closest('.favorite-card');
+      if (!target || target === row || target.parentElement !== items) return;
+      const cards = [...items.querySelectorAll('.favorite-card')];
+      const fromIndex = cards.indexOf(row);
+      const toIndex = cards.indexOf(target);
+      if (fromIndex < toIndex) target.after(row);
+      else target.before(row);
+    }
+
+    function onEnd() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      if (!active) return;
+      suppressFavoriteClickUntil = Date.now() + 250;
+      ghost?.remove();
+      row.classList.remove('dragging');
+      document.body.classList.remove('reordering');
+      const orderedVisible = [...items.querySelectorAll('.favorite-card')].map(el => el._favorite);
+      let cursor = 0;
+      const next = favorites.map(item => (item.folder || '') === activeFolder ? orderedVisible[cursor++] : item);
+      if (next.some((item, index) => item !== favorites[index])) {
+        favorites = next;
+        const saved = write(profileKey('fieldnote-favorites'), favorites);
+        status.textContent = saved ? 'Favorites reordered.' : 'Order changed for this session.';
+      }
+    }
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
   });
 }
 
 function render() {
-  draggedFavorite = undefined;
   items.replaceChildren();
   heading.textContent = activeFolder || 'Favorites';
   heading.classList.toggle('group-name',Boolean(activeFolder));
@@ -750,7 +787,13 @@ function render() {
     link.href = parsed.href;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.addEventListener('click', () => recordHistory(name, parsed.href));
+    link.addEventListener('click', event => {
+      if (Date.now() < suppressFavoriteClickUntil) {
+        event.preventDefault();
+        return;
+      }
+      recordHistory(name, parsed.href);
+    });
     link.className = 'favorite-link';
     const details = document.createElement('span');
     details.textContent = name;
