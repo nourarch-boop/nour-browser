@@ -1,0 +1,12 @@
+Electron v45.6.0
+https://github.com/electron/electron/releases/tag/v45.6.0
+See LICENSE and LICENSES.chromium.html in the portable package.
+
+Node.js v24.18.0
+https://nodejs.org/dist/v24.18.0/node-v24.18.0.tar.gz
+See resources/app/tools/Node-LICENSE.txt in the portable package.
+
+yt-dlp 2026.11.23 (official Windows executable)
+https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23
+https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.11.23.tar.gz
+https://github.com/yt-dlp/yt-dlp/blob/2026.11.23/README.md#licensing

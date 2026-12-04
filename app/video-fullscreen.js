@@ -100,7 +100,7 @@ window.addEventListener('submit', event => {
   ipcRenderer.send('password-submitted',{origin:location.origin,username:username?.value || '',password:password.value});
 },true);
 
-function installYouTubeDownloadButton(onDownload,isVideoPage,onPlaying) {
+function installYouTubeDownloadButton(onDownload,isVideoPage,onPlaying,onEnded) {
   const host = document.createElement('nour-player-download');
   const shadow = host.attachShadow({mode:'closed'});
   const styles = new CSSStyleSheet();
@@ -165,7 +165,13 @@ function installYouTubeDownloadButton(onDownload,isVideoPage,onPlaying) {
   };
   if (document.documentElement) observe();
   else document.addEventListener('DOMContentLoaded',observe,{once:true});
-  document.addEventListener('playing',schedule,true);
+  document.addEventListener('playing',update,true);
+  document.addEventListener('ended',event => {
+    const video = event.target;
+    if (!onEnded || !event.isTrusted || !isVideoPage() || !(video instanceof HTMLVideoElement)) return;
+    const player = video.closest('.html5-video-player');
+    if (player && !player.classList.contains('ad-showing')) onEnded(location.href);
+  },true);
   window.addEventListener('yt-navigate-finish',schedule);
   window.addEventListener('popstate',schedule);
 }
@@ -174,5 +180,6 @@ if (location.protocol === 'https:' && ['youtube.com','www.youtube.com','m.youtub
   installYouTubeDownloadButton(() => ipcRenderer.send('youtube:open-picker'),() =>
     (location.pathname === '/watch' && /^[\w-]{11}$/.test(new URLSearchParams(location.search).get('v') || ''))
     || /^\/(shorts|live|embed)\/[\w-]{11}\/?$/.test(location.pathname),
-  () => ipcRenderer.send('youtube:video-playing'));
+  () => ipcRenderer.send('youtube:video-playing'),
+  address => ipcRenderer.send('youtube:video-ended',address));
 }

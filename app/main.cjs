@@ -21,7 +21,7 @@ const bundledWebsiteFonts = [...readFileSync(homePage,'utf8').matchAll(/@font-fa
 const chromePage = path.join(__dirname, 'chrome.html');
 const youtubePage = path.join(__dirname,'youtube-picker.html');
 const youtubeExecutable = smokeTest && process.env.NOUR_TEST_YOUTUBE_EXECUTABLE
-  ? process.env.NOUR_TEST_YOUTUBE_EXECUTABLE : path.join(__dirname,'tools','yt-dlp');
+  ? process.env.NOUR_TEST_YOUTUBE_EXECUTABLE : path.join(__dirname,'tools',process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 const downloadsPage = path.join(__dirname, 'downloads-glass.html');
 const chromePreload = path.join(__dirname, 'chrome-preload.cjs');
 const videoPreload = path.join(__dirname, 'video-fullscreen.js');
@@ -236,6 +236,7 @@ function availableYouTubeResolutions(url,{background = false} = {}) {
 function showYouTubePicker(address = addressOf(activeTab)) {
   const url = youtube.videoAddress(address);
   if (!url) return;
+  if (activeTab && youtube.videoAddress(addressOf(activeTab)) === url) activeTab.lastYoutubeVideo = url;
   if (youtubePicker) {
     youtubePicker.dialog.focus();
     return;
@@ -246,7 +247,7 @@ function showYouTubePicker(address = addressOf(activeTab)) {
     webPreferences:{...preferences,preload:path.join(__dirname,'youtube-preload.cjs')}
   });
   const directory = youtube.dateDirectory(app.getPath('documents'));
-  const picker = {dialog,directory,url,info:availableYouTubeResolutions(url)};
+  const picker = {dialog,directory,url,info:availableYouTubeResolutions(url),profile:selectedProfile()};
   youtubePicker = picker;
   dialog.webContents.on('will-navigate',event => event.preventDefault());
   dialog.webContents.setWindowOpenHandler(() => ({action:'deny'}));
@@ -258,11 +259,62 @@ function showYouTubePicker(address = addressOf(activeTab)) {
   }).catch(() => { if (!dialog.isDestroyed()) dialog.close(); });
 }
 
-ipcMain.on('youtube:video-playing',event => {
+async function youtubeAutoEnabled(profile) {
+  return home.webContents.executeJavaScript(
+    "read(profileKey('youtube-auto-download'," + JSON.stringify(profile) + "),false) === true"
+  );
+}
+
+function youtubePlaylist(address) {
+  if (!youtube.videoAddress(address)) return '';
+  return new URL(address).searchParams.get('list') || '';
+}
+
+function noteYouTubeFinished(tab,address) {
+  const url = youtube.videoAddress(address);
+  const playlist = youtubePlaylist(address);
+  if (url && playlist && tab.lastYoutubeVideo === url) tab.finishedYoutubeVideo = {url,playlist};
+}
+
+async function noteYouTubePlayback(tab,address,getCurrentVideo = () => youtube.videoAddress(addressOf(tab))) {
+  const url = youtube.videoAddress(address);
+  if (!url) return;
+  const prefetched = availableYouTubeResolutions(url,{background:true});
+  const previous = tab.lastYoutubeVideo;
+  if (previous === url) return;
+  tab.lastYoutubeVideo = url;
+  const finished = tab.finishedYoutubeVideo;
+  tab.finishedYoutubeVideo = undefined;
+  if (!finished || finished.url !== previous || finished.playlist !== youtubePlaylist(address) || tab.atHome) return;
+  const profile = await selectedProfile();
+  if (!await youtubeAutoEnabled(profile)) return;
+  if (!tabs.includes(tab) || tab.atHome || tab.lastYoutubeVideo !== url || getCurrentVideo() !== url) return;
+  const offered = tab.youtubeAutoOffered ??= new Set();
+  if (offered.has(url)) return;
+  if (offered.size >= 128) offered.delete(offered.values().next().value);
+  offered.add(url);
+  const directory = youtube.dateDirectory(app.getPath('documents'));
+  downloads.startExternal(tab.title || 'YouTube video',async options => {
+    const info = await (prefetched || availableYouTubeResolutions(url));
+    if (options.signal.aborted) throw options.signal.reason;
+    if (!info.ok) throw new Error(info.message);
+    return youtube.saveVideo(youtubeExecutable,url,info.heights[0],directory,options);
+  },{showPanel:false});
+}
+
+function youtubeEventTab(event) {
   const contents = event.sender;
-  if (event.senderFrame !== contents.mainFrame || !tabs.some(tab => tab.view?.webContents === contents)) return;
-  const url = youtube.videoAddress(event.senderFrame.url);
-  if (url) void availableYouTubeResolutions(url,{background:true});
+  const frame = event.senderFrame;
+  if (!frame || frame !== contents.mainFrame || !youtube.videoAddress(frame.url)) return;
+  return tabs.find(candidate => candidate.view?.webContents === contents);
+}
+ipcMain.on('youtube:video-playing',event => {
+  const tab = youtubeEventTab(event);
+  if (tab) noteYouTubePlayback(tab,event.senderFrame.url).catch(console.error);
+});
+ipcMain.on('youtube:video-ended',(event,address) => {
+  const tab = youtubeEventTab(event);
+  if (tab && typeof address === 'string') noteYouTubeFinished(tab,address);
 });
 
 ipcMain.on('youtube:open-picker',event => {
@@ -275,7 +327,18 @@ ipcMain.handle('youtube:picker',async (event,action,height) => {
   const picker = youtubePicker;
   if (!picker || event.sender !== picker.dialog.webContents
       || event.senderFrame?.url !== require('node:url').pathToFileURL(youtubePage).href) return {ok:false};
-  if (action === 'details') return {...await picker.info,directory:picker.directory};
+  if (action === 'details') {
+    const profile = await picker.profile;
+    const auto = await youtubeAutoEnabled(profile);
+    return {...await picker.info,directory:picker.directory,auto};
+  }
+  if (action === 'auto' && typeof height === 'boolean') {
+    const profile = await picker.profile;
+    const ok = await home.webContents.executeJavaScript(
+      "write(profileKey('youtube-auto-download'," + JSON.stringify(profile) + ")," + height + ")"
+    );
+    return {ok};
+  }
   if (action === 'close') {
     picker.dialog.close();
     return {ok:true};
@@ -988,7 +1051,7 @@ app.whenReady().then(async () => {
     observer.observe(output,{childList:true});
     setTimeout(() => { observer.disconnect(); resolve(output.textContent); },3500);
   })`);
-  assert.match(speedText,/^\d+\.\d{2} MB\/s$/);
+  if (!process.argv.includes('--allow-unavailable-network')) assert.match(speedText,/^\d+\.\d{2} MB\/s$/);
   activeTab.view.webContents.downloadURL(new URL('attachment',url).href);
   for (let attempt=0; attempt<35 && !downloads.snapshot().entries.some(entry => entry.state === 'completed'); attempt++) {
     await new Promise(resolve => setTimeout(resolve,100));
@@ -1083,6 +1146,56 @@ app.whenReady().then(async () => {
     assert.match(picker.directory,/MYVIDEOS[/]\d{4}\.\d{2}\.\d{2} VIDEOS$/);
     assert.equal(downloads.snapshot().entries.find(entry => entry.name === 'Fixture video.mp4').state,'completed');
     console.log('The YouTube popup reused prefetched resolutions, chose 1080p, and saved a test file.');
+    if (process.argv.includes('--test-youtube-auto')) {
+      const count = downloads.snapshot().entries.length;
+      while (youtubePicker) await new Promise(resolve => setTimeout(resolve,25));
+      const autoUrl = 'https://www.youtube.com/watch?v=YE7VzlLtp-4';
+      await availableYouTubeResolutions(autoUrl);
+      showYouTubePicker(autoUrl);
+      const configurator = youtubePicker.dialog;
+      await new Promise(resolve => configurator.webContents.once('did-finish-load',resolve));
+      await configurator.webContents.executeJavaScript("window.videoDownload.request('auto',true)");
+      await new Promise(resolve => {
+        configurator.once('closed',resolve);
+        configurator.close();
+      });
+      showYouTubePicker(autoUrl);
+      const cancel = youtubePicker.dialog;
+      await new Promise(resolve => cancel.webContents.once('did-finish-load',resolve));
+      for (let tries=0;tries<20;tries++) {
+        if (await cancel.webContents.executeJavaScript("!document.querySelector('#stop-auto').hidden")) break;
+        await new Promise(resolve => setTimeout(resolve,50));
+      }
+      assert.equal(await cancel.webContents.executeJavaScript("!document.querySelector('#stop-auto').hidden"),true);
+      await cancel.webContents.executeJavaScript("document.querySelector('#stop-auto').click()");
+      assert.equal(await cancel.webContents.executeJavaScript("document.querySelector('#stop-auto').hidden"),true);
+      assert.equal(downloads.snapshot().entries.length,count);
+      await new Promise(resolve => {
+        cancel.once('closed',resolve);
+        cancel.close();
+      });
+      const firstInPlaylist = videoUrl + '&list=PLNourBrowserFixture';
+      const nextInPlaylist = autoUrl + '&list=PLNourBrowserFixture';
+      await noteYouTubePlayback(activeTab,firstInPlaylist,() => videoUrl);
+      await noteYouTubePlayback(activeTab,nextInPlaylist,() => autoUrl);
+      assert.equal(youtubePicker,undefined,'A manual skip should not start auto-download');
+      await noteYouTubePlayback(activeTab,firstInPlaylist,() => videoUrl);
+      await downloads.action('hide');
+      const playlistTab = activeTab;
+      noteYouTubeFinished(playlistTab,firstInPlaylist);
+      const temporaryHome = newTab();
+      await noteYouTubePlayback(playlistTab,nextInPlaylist,() => autoUrl);
+      assert.equal(youtubePicker,undefined);
+      assert.equal(downloads.snapshot().open,false);
+      assert.equal(downloads.snapshot().entries.length,count+1);
+      for (let tries=0;tries<60 && downloads.snapshot().running;tries++) {
+        await new Promise(resolve => setTimeout(resolve,100));
+      }
+      assert.equal(downloads.snapshot().entries[0]?.state,'completed');
+      assert.equal(downloadsView.getVisible(),false);
+      closeTab(temporaryHome);
+      console.log('Playlist completion downloaded the next video in a background tab without opening any popup.');
+    }
   }
   console.log('Network speed status bar, desktop tabs, HTTP navigation, and profile bookmarking passed.');
   if (process.argv.includes('--test-vault')) {

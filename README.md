@@ -1,6 +1,10 @@
 # Nour Browser
 
-Nour Browser is an experimental Linux desktop browser with a customizable home page, Favorites folders, a floating Downloads card, and per-profile appearance settings.
+Nour Browser is an experimental desktop browser for Linux and Windows with a customizable home page, Favorites folders, a floating Downloads card, and per-profile appearance settings.
+
+## Run on Windows x64
+
+Download the Windows ZIP from [Releases](https://github.com/nourarch-boop/nour-browser/releases), extract the entire archive, and open **Nour Browser.exe**. See **Windows.txt** in the archive for FFmpeg setup and Google Drive backup configuration.
 
 ## Install on Linux x64
 

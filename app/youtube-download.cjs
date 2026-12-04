@@ -1,3 +1,4 @@
+const {existsSync} = require('node:fs');
 const {spawn} = require('node:child_process');
 const {mkdir,stat} = require('node:fs/promises');
 const path = require('node:path');
@@ -27,12 +28,26 @@ function run(executable, args, {signal, onLine, timeout} = {}) {
   return new Promise((resolve,reject) => {
     const timer = timeout ? AbortSignal.timeout(timeout) : undefined;
     const cancellation = signal && timer ? AbortSignal.any([signal,timer]) : signal || timer;
+    const windows = process.platform === 'win32';
+    const tools = path.dirname(executable);
+    const node = path.join(tools,'node.exe');
+    const ffmpeg = path.join(tools,'ffmpeg.exe');
+    const options = [];
+    if (windows && existsSync(ffmpeg)) options.push('--ffmpeg-location',tools);
+    if (cancellation?.aborted) {reject(cancellation.reason);return;}
     const child = spawn(executable,[
       '--ignore-config','--no-playlist','--no-cache-dir','--socket-timeout','15',
-      '--js-runtimes','node',...args
-    ],{stdio:['ignore','pipe','pipe'],signal:cancellation,detached:process.platform === 'linux'});
+      '--js-runtimes',windows && existsSync(node) ? 'node:' + node : 'node',
+      ...options,...args
+    ],{stdio:['ignore','pipe','pipe'],signal:windows ? undefined : cancellation,detached:!windows,windowsHide:true});
     const stopGroup = () => {
-      if (process.platform === 'linux' && child.pid) {
+      if (!child.pid) return;
+      if (windows) {
+        const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows','System32','taskkill.exe');
+        const kill = spawn(taskkill,['/PID',String(child.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});
+        kill.on('error',() => child.kill());
+        kill.on('exit',code => { if (code !== 0) child.kill(); });
+      } else {
         try { process.kill(-child.pid,'SIGTERM'); } catch {}
       }
     };
@@ -50,6 +65,7 @@ function run(executable, args, {signal, onLine, timeout} = {}) {
     child.on('error',reject);
     child.on('close',code => {
       cancellation?.removeEventListener('abort',stopGroup);
+      if (cancellation?.aborted) {reject(cancellation.reason);return;}
       if (code === 0) {
         if (buffered) onLine?.(buffered);
         resolve(output);

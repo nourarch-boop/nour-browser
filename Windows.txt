@@ -1,0 +1,11 @@
+Nour Browser for Windows x64
+
+Extract the entire ZIP and open Nour Browser.exe from the extracted folder.
+This portable build includes Chromium, yt-dlp and Node.js. It is unsigned.
+
+For full YouTube download support, install FFmpeg on PATH or put ffmpeg.exe
+in resources\app\tools beside yt-dlp.exe:
+https://ffmpeg.org/download.html#build-windows
+
+Optional Google Drive backup: put your desktop OAuth client JSON at
+%APPDATA%\Nour Browser\google-drive-client.json, then connect in Edit > Account.

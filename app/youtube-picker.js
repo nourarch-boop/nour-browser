@@ -2,13 +2,63 @@
   const status = document.querySelector('#status');
   const save = document.querySelector('#save');
   const form = document.querySelector('#video-form');
+  const auto = document.querySelector('#auto-download');
+  const stop = document.querySelector('#stop-auto');
+  let timer;
+  let starting = false;
   document.querySelector('#cancel').onclick = () => window.videoDownload.request('close');
   window.addEventListener('keydown',event => {
     if (event.key === 'Escape') window.videoDownload.request('close');
   });
+  function stopCountdown(message = '') {
+    if (!timer) return;
+    clearInterval(timer);
+    timer = undefined;
+    stop.hidden = true;
+    status.textContent = message;
+  }
+  stop.onclick = () => stopCountdown('Automatic download canceled for this video.');
+  auto.onchange = async () => {
+    const enabled = auto.checked;
+    if (!enabled) stopCountdown();
+    auto.disabled = true;
+    try {
+      const result = await window.videoDownload.request('auto',enabled);
+      if (!result.ok) throw new Error();
+      status.textContent = enabled ? 'Next playlist videos will download in the background.' : '';
+    } catch {
+      auto.checked = !enabled;
+      status.textContent = 'Could not save the auto-download setting.';
+    } finally {
+      if (!starting) auto.disabled = false;
+    }
+  };
+  async function start() {
+    if (starting) return;
+    stopCountdown();
+    starting = true;
+    save.disabled = true;
+    auto.disabled = true;
+    try {
+      const height = Number(new FormData(form).get('height'));
+      const result = await window.videoDownload.request('start',height);
+      if (result.ok) return;
+      status.textContent = result.message;
+    } catch {
+      status.textContent = 'The download could not be started.';
+    }
+    starting = false;
+    save.disabled = false;
+    auto.disabled = false;
+  }
+  form.onsubmit = event => {event.preventDefault();void start();};
+  document.querySelector('#resolution-picker').onchange = () => stopCountdown();
+
   const showPending = setTimeout(() => {status.textContent = 'Checking available resolutions…';},200);
   try {
     const result = await window.videoDownload.request('details');
+    auto.checked = result.auto === true;
+    auto.disabled = false;
     if (!result.ok) {
       status.textContent = result.message;
       return;
@@ -29,22 +79,22 @@
     document.querySelector('#resolution-picker').hidden = false;
     status.textContent = '';
     save.disabled = false;
+    if (auto.checked) {
+      let remaining = 4;
+      function showCountdown() {
+        status.textContent = 'Downloading ' + result.heights[0] + 'p in ' + remaining + ' s…';
+      }
+      showCountdown();
+      stop.hidden = false;
+      timer = setInterval(() => {
+        remaining--;
+        if (remaining > 0) showCountdown();
+        else void start();
+      },1000);
+    }
   } catch {
     status.textContent = 'The available resolutions could not be loaded.';
   } finally {
     clearTimeout(showPending);
   }
-  form.onsubmit = async event => {
-    event.preventDefault();
-    save.disabled = true;
-    try {
-      const height = Number(new FormData(form).get('height'));
-      const result = await window.videoDownload.request('start',height);
-      if (result.ok) return;
-      status.textContent = result.message;
-    } catch {
-      status.textContent = 'The download could not be started.';
-    }
-    save.disabled = false;
-  };
 })();

@@ -1,4 +1,6 @@
 const {readFile} = require('node:fs/promises');
+const {spawn} = require('node:child_process');
+const path = require('node:path');
 const {performance} = require('node:perf_hooks');
 
 function defaultInterface(ipv4, ipv6) {
@@ -37,7 +39,56 @@ function calculateSpeed(previous, current) {
   };
 }
 
+function readWindowsSample(line) {
+  const [name,download,upload] = line.trim().split('|');
+  if (!/^\d+$/.test(name || '') || !/^\d+$/.test(download || '') || !/^\d+$/.test(upload || '')) return null;
+  return {name,download:BigInt(download),upload:BigInt(upload),time:performance.now()};
+}
+
+function watchWindowsNetworkSpeed(onSpeed) {
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    $adapter = $null
+    $tick = 0
+    while ($true) {
+      try {
+        if (($tick++ % 5) -eq 0 -or $null -eq $adapter) {
+          $route = Get-NetRoute -DestinationPrefix @('0.0.0.0/0','::/0') |
+            Where-Object { $_.InterfaceIndex -gt 1 } |
+            Sort-Object -Property @{Expression={ $_.RouteMetric + $_.InterfaceMetric }} |
+            Select-Object -First 1
+          $adapter = if ($route) { Get-NetAdapter -Name $route.InterfaceAlias }
+        }
+        if ($adapter) {
+          $sample = Get-NetAdapterStatistics -InputObject $adapter
+          [Console]::WriteLine(('{0}|{1}|{2}' -f $adapter.InterfaceIndex,$sample.ReceivedBytes,$sample.SentBytes))
+        } else { [Console]::WriteLine('unavailable') }
+      } catch { $adapter = $null; [Console]::WriteLine('unavailable') }
+      Start-Sleep -Seconds 1
+    }
+  `;
+  const executable = path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+  const encoded = Buffer.from(script,'utf16le').toString('base64');
+  const child = spawn(executable,['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',encoded],
+    {windowsHide:true,stdio:['ignore','pipe','ignore']});
+  let previous, pending = '', stopped = false;
+  child.stdout.setEncoding('utf8').on('data',chunk => {
+    if (stopped) return;
+    const lines = (pending + chunk).split('\n');
+    pending = lines.pop();
+    for (const line of lines) {
+      const current = readWindowsSample(line);
+      onSpeed(calculateSpeed(previous,current));
+      previous = current;
+    }
+  });
+  child.on('error',() => { if (!stopped) onSpeed(null); });
+  child.on('exit',() => { if (!stopped) onSpeed(null); });
+  return () => {stopped = true;child.kill();};
+}
+
 function watchNetworkSpeed(onSpeed) {
+  if (process.platform === 'win32') return watchWindowsNetworkSpeed(onSpeed);
   let previous;
   let stopped = false;
   let timer;
@@ -61,4 +112,4 @@ function watchNetworkSpeed(onSpeed) {
   };
 }
 
-module.exports = {watchNetworkSpeed,defaultInterface,readCounters,calculateSpeed};
+module.exports = {watchNetworkSpeed,defaultInterface,readCounters,calculateSpeed,readWindowsSample};

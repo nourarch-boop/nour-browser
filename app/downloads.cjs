@@ -64,12 +64,12 @@ function downloadManager(onChange,{testDirectory} = {}) {
     panelOpen = true;
     refresh();
   }
-  function startExternal(name, run) {
+  function startExternal(name,run,{showPanel = true} = {}) {
     const id = randomUUID();
     const entry = {id,name,state:'progressing',received:0,total:0,pausable:false};
     const controller = new AbortController();
     active.set(id,{entry,cancel:() => controller.abort()});
-    panelOpen = true;
+    if (showPanel) panelOpen = true;
     refresh();
     void run({
       signal:controller.signal,
