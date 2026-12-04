@@ -1,6 +1,6 @@
 const {randomBytes, createHash} = require('node:crypto');
 const {createServer} = require('node:http');
-const {readFile} = require('node:fs/promises');
+const {mkdir, readFile, writeFile} = require('node:fs/promises');
 const path = require('node:path');
 const {app, shell} = require('electron');
 
@@ -9,6 +9,43 @@ const drive = 'https://www.googleapis.com/drive/v3';
 const uploads = 'https://www.googleapis.com/upload/drive/v3';
 let credential;
 let connecting;
+
+function configPath() {
+  return path.join(app.getPath('userData'), 'google-drive-client.json');
+}
+
+function parseClientConfig(raw) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('The selected file is not valid JSON.');
+  }
+  const client = parsed?.installed;
+  if (typeof client?.client_secret !== 'string' || !client.client_secret.trim()
+      || typeof client?.client_id !== 'string' || !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(client.client_id)) {
+    throw new Error('Select a Google Desktop OAuth client JSON file.');
+  }
+  return client;
+}
+
+async function hasConfig() {
+  try {
+    parseClientConfig(await readFile(configPath(), 'utf8'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function importConfig(sourcePath) {
+  const raw = await readFile(sourcePath, 'utf8');
+  parseClientConfig(raw);
+  const destination = configPath();
+  await mkdir(path.dirname(destination), {recursive: true});
+  await writeFile(destination, raw, {encoding: 'utf8', mode: 0o600});
+  credential = undefined;
+}
 
 async function authorize() {
   if (credential?.expires > Date.now()) return credential.token;
@@ -20,11 +57,9 @@ async function authorize() {
 async function signIn() {
   let client;
   try {
-    const file = path.join(app.getPath('userData'), 'google-drive-client.json');
-    client = JSON.parse(await readFile(file, 'utf8')).installed;
-    if (!client?.client_secret || !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(client.client_id)) throw new Error();
+    client = parseClientConfig(await readFile(configPath(), 'utf8'));
   } catch {
-    throw new Error('Nour Browser needs a Google desktop OAuth configuration on this device.');
+    throw new Error('Nour Browser needs a Google desktop OAuth JSON file. Click "Select OAuth JSON" to choose it.');
   }
   const state = randomBytes(24).toString('base64url');
   const verifier = randomBytes(48).toString('base64url');
@@ -122,7 +157,7 @@ async function restore(profile, optional = false) {
 }
 
 module.exports = {
-  authorize,backup,restore,
+  authorize,backup,restore,hasConfig,importConfig,parseClientConfig,
   isConnected:() => credential?.expires > Date.now(),
   backupVault:(profile,envelope) => backup({...envelope,profile:'password-vault\n'+profile}),
   restoreVault:profile => restore('password-vault\n'+profile,true)

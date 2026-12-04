@@ -399,6 +399,7 @@ li button{padding:4px 9px}
 <legend>Google Drive and passwords</legend>
 <button id="open-password-vault" type="button">Saved passwords</button>
 <p>Save or restore favorites, folders, appearance, and the encrypted password vault for the selected profile. Use the same profile name on another device.</p>
+<button id="select-drive-config" type="button">Select OAuth JSON</button>
 <button id="connect-drive" type="button">Connect Google Drive</button>
 <button id="backup-drive" type="button">Back up profile</button>
 <button id="restore-drive" type="button">Restore profile</button>
@@ -869,10 +870,43 @@ profileForm.addEventListener('submit', event => {
 if (window.profileCloud) {
   const cloudAccount = document.querySelector('#cloud-account');
   const cloudStatus = document.querySelector('#cloud-status');
+  const selectDriveConfig = document.querySelector('#select-drive-config');
   cloudAccount.hidden = false;
+  async function refreshDriveConfigStatus() {
+    try {
+      const result = await window.profileCloud.configStatus();
+      if (result?.ok) selectDriveConfig.textContent = result.configured ? 'Change OAuth JSON' : 'Select OAuth JSON';
+    } catch {}
+  }
+  document.querySelector('#open-account').addEventListener('click', () => {
+    cloudStatus.textContent = '';
+    refreshDriveConfigStatus();
+  });
+  refreshDriveConfigStatus();
   document.querySelector('#open-password-vault').addEventListener('click', async () => {
     const result = await window.profileCloud.openVault();
     if (!result.ok) cloudStatus.textContent = result.message;
+  });
+  selectDriveConfig.addEventListener('click', async () => {
+    cloudAccount.disabled = true;
+    profileSelect.disabled = true;
+    profileName.disabled = true;
+    profileForm.querySelector('button').disabled = true;
+    try {
+      const result = await window.profileCloud.selectConfig();
+      if (!result.ok) throw new Error(result.message);
+      if (!result.canceled) {
+        selectDriveConfig.textContent = 'Change OAuth JSON';
+        cloudStatus.textContent = 'Google Drive OAuth JSON saved. Click Connect Google Drive to sign in.';
+      }
+    } catch (error) {
+      cloudStatus.textContent = error.message;
+    } finally {
+      cloudAccount.disabled = false;
+      profileSelect.disabled = false;
+      profileName.disabled = false;
+      profileForm.querySelector('button').disabled = false;
+    }
   });
   async function cloudAction(action) {
     if (action !== 'connect' && !activeProfile) {

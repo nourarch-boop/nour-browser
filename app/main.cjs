@@ -1,4 +1,4 @@
-const {app, BrowserWindow, Menu, WebContentsView, ipcMain, session} = require('electron');
+const {app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, session} = require('electron');
 const path = require('node:path');
 const drive = require('./drive.cjs');
 const {vaultStore,isEnvelope,encrypt,decrypt} = require('./vault.cjs');
@@ -696,9 +696,23 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
       return {ok:false,message:error.message};
     }
   }
+  if (action === 'config-status') {
+    return {ok:true, configured: await drive.hasConfig()};
+  }
   if (cloudBusy) return {ok:false, message:'A Google Drive operation is already running.'};
   cloudBusy = true;
   try {
+    if (action === 'select-config') {
+      const selection = await dialog.showOpenDialog(window, {
+        title: 'Select Google Desktop OAuth JSON',
+        defaultPath: app.getPath('downloads'),
+        filters: [{name: 'JSON files', extensions: ['json']}],
+        properties: ['openFile']
+      });
+      if (selection.canceled || !selection.filePaths.length) return {ok:true, canceled:true};
+      await drive.importConfig(selection.filePaths[0]);
+      return {ok:true, configured:true};
+    }
     if (action === 'connect') await drive.authorize();
     else if (action === 'backup' && data?.version === 1 && typeof data.profile === 'string') {
       await drive.backup(data);

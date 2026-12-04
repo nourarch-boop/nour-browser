@@ -7,5 +7,6 @@ For full YouTube download support, install FFmpeg on PATH or put ffmpeg.exe
 in resources\app\tools beside yt-dlp.exe:
 https://ffmpeg.org/download.html#build-windows
 
-Optional Google Drive backup: put your desktop OAuth client JSON at
-%APPDATA%\Nour Browser\google-drive-client.json, then connect in Edit > Account.
+Optional Google Drive backup: open Edit > Account > Select OAuth JSON to
+import your downloaded desktop OAuth client JSON (or save it manually at
+%APPDATA%\Nour Browser\google-drive-client.json), then click Connect Google Drive.
