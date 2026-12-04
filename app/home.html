@@ -519,20 +519,35 @@ let lastAutoSync = '';
 function noteCloudSync() {
   lastAutoSync = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
 }
+function buildCloudSnapshot(profile = activeProfile) {
+  return {
+    version:1,
+    profile,
+    favorites,
+    folders,
+    appearance,
+    grid: read(profileKey('fieldnote-grid', profile), {cols:5, rows:3})
+  };
+}
+function cloudSummary(list) {
+  const icons = list.filter(item => isCustomIcon(item?.customIcon)).length;
+  return list.length + ' favorite' + (list.length === 1 ? '' : 's')
+    + ', ' + icons + ' custom logo' + (icons === 1 ? '' : 's');
+}
 function scheduleCloudSync() {
   if (!cloudConnected || suppressCloudSync || !activeProfile || !window.profileCloud?.sync) return;
   clearTimeout(cloudSyncTimer);
   cloudSyncTimer = setTimeout(async () => {
     cloudSyncTimer = undefined;
     if (!cloudConnected || !activeProfile) return;
-    const result = await window.profileCloud.sync({version:1, profile:activeProfile, favorites, folders, appearance});
+    const result = await window.profileCloud.sync(buildCloudSnapshot(activeProfile));
     if (result?.ok && !result.skipped) noteCloudSync();
   }, 1500);
 }
 function write(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
-    if (/(?:^|:)fieldnote-(?:favorites|folders|theme)$/.test(key)) scheduleCloudSync();
+    if (/(?:^|:)fieldnote-(?:favorites|folders|theme|grid)$/.test(key)) scheduleCloudSync();
     return true;
   } catch { return false; }
 }
@@ -1035,7 +1050,7 @@ if (window.profileCloud) {
   async function runPeriodicBackup() {
     if (!cloudConnected || !activeProfile || !window.profileCloud?.sync) return;
     try {
-      const result = await window.profileCloud.sync({version:1, profile:activeProfile, favorites, folders, appearance});
+      const result = await window.profileCloud.sync(buildCloudSnapshot(activeProfile));
       if (result?.ok && !result.skipped) noteCloudSync();
     } catch {}
   }
@@ -1094,7 +1109,7 @@ if (window.profileCloud) {
       return;
     }
     const profile = activeProfile;
-    const snapshot = {version:1, profile, favorites, folders, appearance};
+    const snapshot = buildCloudSnapshot(profile);
     cloudAccount.disabled = true;
     profileSelect.disabled = true;
     profileName.disabled = true;
@@ -1115,27 +1130,28 @@ if (window.profileCloud) {
             mergeCloudProfile(result.snapshot, targetProfile);
             merged = true;
           }
-          const synced = await window.profileCloud.sync({version:1, profile:targetProfile, favorites, folders, appearance});
+          const synced = await window.profileCloud.sync(buildCloudSnapshot(targetProfile));
           if (!synced.ok && !synced.skipped) throw new Error('Merged locally, but could not sync back to Google Drive: ' + synced.message);
           noteCloudSync();
+          const summary = ' (' + cloudSummary(favorites) + ').';
           const vaultNote = result.vaultState === 'pending-merge'
             ? ' Open Saved passwords to merge cloud passwords with your local ones.'
             : '';
           if (action === 'connect') {
             cloudStatus.textContent = merged
-              ? 'Connected and synced favorites for ' + targetProfile + ' (existing favorites kept).' + vaultNote
-              : 'Connected and synced ' + targetProfile + ' to Google Drive.' + vaultNote;
+              ? 'Connected and synced ' + targetProfile + summary + vaultNote
+              : 'Connected and backed up ' + targetProfile + summary + vaultNote;
           } else {
             cloudStatus.textContent = merged
-              ? 'Merged cloud favorites with ' + targetProfile + ' and synced to Google Drive.' + vaultNote
-              : 'Synced ' + targetProfile + ' with Google Drive.' + vaultNote;
+              ? 'Merged cloud data with ' + targetProfile + ' and synced' + summary + vaultNote
+              : 'Synced ' + targetProfile + summary + vaultNote;
           }
         } else {
           cloudStatus.textContent = 'Connected to Google Drive. Create a profile to sync your favorites.';
         }
       } else {
         noteCloudSync();
-        cloudStatus.textContent = 'Backed up ' + profile + ' to Google Drive.';
+        cloudStatus.textContent = 'Backed up ' + profile + ' to Google Drive (' + cloudSummary(favorites) + ').';
       }
     } catch (error) {
       cloudStatus.textContent = error.message;
@@ -1172,12 +1188,16 @@ function mergeCloudProfile(snapshot, profile) {
   for (const folder of snapshot.folders) {
     if (!mergedFolders.includes(folder)) mergedFolders.push(folder);
   }
-  const mergedFavorites = [...favorites];
-  const existingUrls = new Set(mergedFavorites.map(item => item.url));
+  const mergedFavorites = favorites.map(item => ({...item}));
+  const existingByUrl = new Map(mergedFavorites.map(item => [item.url, item]));
   for (const item of snapshot.favorites) {
-    if (!existingUrls.has(item.url)) {
-      mergedFavorites.push(item);
-      existingUrls.add(item.url);
+    const existing = existingByUrl.get(item.url);
+    if (!existing) {
+      const copy = {...item};
+      mergedFavorites.push(copy);
+      existingByUrl.set(copy.url, copy);
+    } else if (!existing.customIcon && isCustomIcon(item.customIcon)) {
+      existing.customIcon = item.customIcon;
     }
   }
   const previous = [['fieldnote-favorites', favorites], ['fieldnote-folders', folders]];
