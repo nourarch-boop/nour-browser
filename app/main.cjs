@@ -46,9 +46,34 @@ let youtubePicker;
 let websiteStylesheet = '';
 let chromeColors;
 const websiteFonts = {
-  system:'system-ui,sans-serif',arial:'Arial,sans-serif',verdana:'Verdana,sans-serif',
-  georgia:'Georgia,serif',times:'"Times New Roman",serif',mono:'ui-monospace,monospace',
-  outfit:'Outfit,system-ui,sans-serif',caprasimo:'Caprasimo,Georgia,serif'
+  system:'system-ui,sans-serif',
+  notoSans:'"Noto Sans","Noto Sans Arabic",system-ui,sans-serif',
+  notoSerif:'"Noto Serif","Noto Naskh Arabic",Georgia,serif',
+  adwaitaSans:'"Adwaita Sans","Inter",system-ui,sans-serif',
+  cantarell:'Cantarell,"Segoe UI",system-ui,sans-serif',
+  segoe:'"Segoe UI","Noto Sans",system-ui,sans-serif',
+  arial:'Arial,sans-serif',
+  verdana:'Verdana,sans-serif',
+  trebuchet:'"Trebuchet MS","Noto Sans",sans-serif',
+  dejavuSans:'"DejaVu Sans",sans-serif',
+  liberationSans:'"Liberation Sans",Arial,sans-serif',
+  georgia:'Georgia,serif',
+  palatino:'"Palatino Linotype","Book Antiqua",Palatino,"Noto Serif",serif',
+  dejavuSerif:'"DejaVu Serif",Georgia,serif',
+  liberationSerif:'"Liberation Serif","Times New Roman",serif',
+  times:'"Times New Roman",serif',
+  mono:'ui-monospace,monospace',
+  hack:'Hack,"Adwaita Mono","DejaVu Sans Mono",ui-monospace,monospace',
+  notoArabic:'"Noto Sans Arabic","Noto Sans Arabic UI","Segoe UI",Tahoma,sans-serif',
+  notoNaskh:'"Noto Naskh Arabic","Noto Naskh Arabic UI","Traditional Arabic","Amiri",serif',
+  notoKufi:'"Noto Kufi Arabic","Cairo","Segoe UI",sans-serif',
+  notoNastaliq:'"Noto Nastaliq Urdu","Noto Naskh Arabic",serif',
+  cairo:'"Cairo","Noto Kufi Arabic","Noto Sans Arabic",sans-serif',
+  amiri:'"Amiri","Noto Naskh Arabic",Georgia,serif',
+  tajawal:'"Tajawal","Noto Sans Arabic","Segoe UI",sans-serif',
+  tahoma:'Tahoma,"Noto Sans Arabic",sans-serif',
+  outfit:'Outfit,system-ui,sans-serif',
+  caprasimo:'Caprasimo,Georgia,serif'
 };
 
 function applyWebsiteTypography(tab) {
@@ -562,7 +587,7 @@ ipcMain.on('website-typography', (event,font,weight,colors) => {
   if (weight !== 'default') rules.push('font-weight:' + weight + ' !important');
   const family = {outfit:'Outfit',caprasimo:'Caprasimo'}[font];
   const faces = family ? bundledWebsiteFonts.filter(face => face.includes("font-family: '" + family + "'")).join('\n') : '';
-  websiteStylesheet = rules.length ? faces + ':where(body,p,li,dd,dt,blockquote,td,label){' + rules.join(';') + '}' : '';
+  websiteStylesheet = rules.length ? faces + ':where(body,p,li,dd,dt,blockquote,td,label,article,h1,h2,h3,h4,h5,h6){' + rules.join(';') + '}' : '';
   for (const tab of tabs) applyWebsiteTypography(tab);
 });
 

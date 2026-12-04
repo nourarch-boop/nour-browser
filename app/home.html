@@ -429,7 +429,7 @@ li button{padding:4px 9px}
 <div class="preview-hero"><strong class="preview-title">Nour Browser</strong><input aria-label="Sample search field" placeholder="Search the web" readonly><button class="primary" type="button" inert>Search</button></div>
 <h3>Favorites</h3><div class="preview-favorite">★ Google</div><div class="preview-favorite preview-folder"><span class="folder-art" aria-hidden="true"><span class="folder-mark"></span></span><span class="group-name">Reading</span></div>
 <h3>Website text preview</h3>
-<p id="website-text-preview">The quick brown fox jumps over the lazy dog.</p>
+<p id="website-text-preview">The quick brown fox jumps over the lazy dog.<br><span dir="rtl" lang="ar">مرحباً بك في متصفح نور — تجربة قراءة عربية واضحة.</span></p>
 </div>
 </div>
 <p id="appearance-status" role="status"></p>
@@ -506,11 +506,31 @@ const presets = {
 const folderStyles = {layered:'Layered paper', outline:'Fine outline', label:'Color label', classic:'Classic folder'};
 const fonts = {
   system:['System Sans','system-ui,sans-serif'],
+  notoSans:['Noto Sans','"Noto Sans","Noto Sans Arabic",system-ui,sans-serif'],
+  notoSerif:['Noto Serif','"Noto Serif","Noto Naskh Arabic",Georgia,serif'],
+  adwaitaSans:['Adwaita Sans','"Adwaita Sans","Inter",system-ui,sans-serif'],
+  cantarell:['Cantarell','Cantarell,"Segoe UI",system-ui,sans-serif'],
+  segoe:['Segoe UI','"Segoe UI","Noto Sans",system-ui,sans-serif'],
   arial:['Arial','Arial,sans-serif'],
   verdana:['Verdana','Verdana,sans-serif'],
+  trebuchet:['Trebuchet MS','"Trebuchet MS","Noto Sans",sans-serif'],
+  dejavuSans:['DejaVu Sans','"DejaVu Sans",sans-serif'],
+  liberationSans:['Liberation Sans','"Liberation Sans",Arial,sans-serif'],
   georgia:['Georgia','Georgia,serif'],
+  palatino:['Palatino','"Palatino Linotype","Book Antiqua",Palatino,"Noto Serif",serif'],
+  dejavuSerif:['DejaVu Serif','"DejaVu Serif",Georgia,serif'],
+  liberationSerif:['Liberation Serif','"Liberation Serif","Times New Roman",serif'],
   times:['Times New Roman','"Times New Roman",serif'],
-  mono:['Monospace','ui-monospace,monospace']
+  mono:['Monospace','ui-monospace,monospace'],
+  hack:['Hack Mono','Hack,"Adwaita Mono","DejaVu Sans Mono",ui-monospace,monospace'],
+  notoArabic:['Noto Sans Arabic · العربية','"Noto Sans Arabic","Noto Sans Arabic UI","Segoe UI",Tahoma,sans-serif'],
+  notoNaskh:['Noto Naskh Arabic · نسخ','"Noto Naskh Arabic","Noto Naskh Arabic UI","Traditional Arabic","Amiri",serif'],
+  notoKufi:['Noto Kufi Arabic · كوفي','"Noto Kufi Arabic","Cairo","Segoe UI",sans-serif'],
+  notoNastaliq:['Noto Nastaliq · نستعليق','"Noto Nastaliq Urdu","Noto Naskh Arabic",serif'],
+  cairo:['Cairo · كايرو','"Cairo","Noto Kufi Arabic","Noto Sans Arabic",sans-serif'],
+  amiri:['Amiri · أميري','"Amiri","Noto Naskh Arabic",Georgia,serif'],
+  tajawal:['Tajawal · تجوال','"Tajawal","Noto Sans Arabic","Segoe UI",sans-serif'],
+  tahoma:['Tahoma · Arabic & Latin','Tahoma,"Noto Sans Arabic",sans-serif']
 };
 const groupFonts = {
   outfit:['Outfit · Rounded sans','Outfit,system-ui,sans-serif','400','.025em'],
