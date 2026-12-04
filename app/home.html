@@ -276,13 +276,16 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 #history-list time{font-size:.8rem}
 header a{font:700 24px var(--type-heading,Georgia,serif);color:inherit;text-decoration:none}
 main{max-width:920px;margin:auto;padding:24px}
-.hero{text-align:center;padding:clamp(44px,10vw,120px) 12px 50px;background:var(--soft) center top/cover;border-radius:24px}
+.hero{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;min-height:clamp(210px,27vw,300px);padding:36px 20px 32px;background:var(--soft);border-radius:24px}
+.hero-halo{position:absolute;inset:-22%;z-index:-1;filter:blur(40px) saturate(1.18);transform:scale(1.06);transition:background .5s ease}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(to bottom,transparent 40%,color-mix(in srgb,var(--ink),transparent 88%));pointer-events:none}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 h1{font:700 clamp(46px,9vw,110px)/1 var(--type-heading,Georgia,serif);letter-spacing:-.05em;margin:0 0 24px}
 h2{font:700 30px var(--type-heading,Georgia,serif);margin:0}
 form{display:flex;gap:10px;flex-wrap:wrap}
-.search-row{display:flex;align-items:stretch;justify-content:center;gap:10px;max-width:740px;margin:auto;flex-wrap:wrap}
-#search{flex:1 1 420px;margin:0;max-width:600px;padding:8px;background:var(--paper);border:1px solid var(--line);border-radius:16px}
-#image-search{padding:10px 16px;border-radius:16px;font-weight:650;white-space:nowrap}
+.search-row{position:relative;z-index:1;display:flex;align-items:stretch;justify-content:center;gap:10px;width:100%;max-width:740px;margin:0 auto;flex-wrap:wrap}
+#search{flex:1 1 420px;margin:0;max-width:600px;padding:8px;background:color-mix(in srgb,var(--paper),transparent 6%);backdrop-filter:blur(14px);border:1px solid color-mix(in srgb,var(--paper),transparent 45%);border-radius:16px;box-shadow:0 8px 28px color-mix(in srgb,var(--ink),transparent 84%)}
+#image-search{padding:10px 16px;border-radius:16px;font-weight:650;white-space:nowrap;background:color-mix(in srgb,var(--paper),transparent 10%);backdrop-filter:blur(14px);border:1px solid color-mix(in srgb,var(--paper),transparent 45%);box-shadow:0 8px 28px color-mix(in srgb,var(--ink),transparent 84%)}
 input::placeholder{color:var(--muted,#596962);opacity:1}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
 input{padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper);min-width:0}
@@ -349,7 +352,8 @@ li button{padding:4px 9px}
 <header><a href="#" aria-label="Nour Browser home">Nour Browser</a><div class="toolbar"><details class="edit-menu" id="edit-menu"><summary>Edit</summary><div class="edit-actions"><button id="open-appearance" type="button">Appearance</button><button id="open-account" type="button">Account</button><button id="clear-history" type="button">Clear history</button></div></details><select id="theme" aria-label="Theme preset"><option value="pine">Pine &amp; Paper</option><option value="blue">Navy &amp; Mist</option></select></div></header>
 <main>
 <div class="hero">
-<h1>Nour Browser</h1>
+<div class="hero-halo" id="hero-halo" aria-hidden="true"></div>
+<h1 class="sr-only">Nour Browser</h1>
 <div class="search-row">
 <form id="search" action="https://www.google.com/search" method="get" target="_blank">
 <input type="search" name="q" id="query" aria-label="Search the web or enter a URL" placeholder="Search the web or enter a URL" required>
@@ -1298,17 +1302,57 @@ document.querySelector('#clear-history').addEventListener('click', () => {
 });
 
 refreshHistory();
+const heroHalo = document.querySelector('#hero-halo');
+const haloPalettes = [
+  ['#f26f55','#f4c892','#6d7698','#5d4a44','#28202c'],
+  ['#ff8a65','#ffd59a','#7e88b8','#6b535e','#2b2535'],
+  ['#e86f7c','#f5c6aa','#5c7b99','#4a5368','#1f2738'],
+  ['#f4976c','#fbe0a6','#659dbd','#4b6b78','#22303c'],
+  ['#d96b52','#e8c589','#7c809b','#5a4e52','#26222d'],
+  ['#c97b84','#f3d1b0','#5b7c8d','#4a5859','#202a2e'],
+  ['#ee7b54','#f7d288','#8f7aa8','#5b4b63','#272133'],
+  ['#e07a5f','#f2cc8f','#81b29a','#3d405b','#1f2233'],
+  ['#d46a6a','#f2b880','#6c809a','#4c5266','#212533'],
+  ['#ec8f5e','#f3b664','#6f8f72','#4b5a52','#232b28']
+];
+let lastHaloPalette = -1;
+function createRandomHalo() {
+  let index = Math.floor(Math.random() * haloPalettes.length);
+  if (haloPalettes.length > 1 && index === lastHaloPalette) {
+    index = (index + 1 + Math.floor(Math.random() * (haloPalettes.length - 1))) % haloPalettes.length;
+  }
+  lastHaloPalette = index;
+  const [core, glow, mist, mid, deep] = haloPalettes[index];
+  const rand = (min, max) => Math.round(min + Math.random() * (max - min));
+  const angle = rand(110, 250);
+  return [
+    `radial-gradient(${rand(44,62)}% ${rand(56,78)}% at ${rand(42,68)}% ${rand(38,66)}%, ${core} 0%, transparent 72%)`,
+    `radial-gradient(${rand(36,54)}% ${rand(48,70)}% at ${rand(24,52)}% ${rand(14,42)}%, ${glow} 0%, transparent 70%)`,
+    `radial-gradient(${rand(38,56)}% ${rand(52,74)}% at ${rand(68,94)}% ${rand(22,60)}%, ${mist} 0%, transparent 72%)`,
+    `radial-gradient(${rand(36,54)}% ${rand(48,68)}% at ${rand(8,34)}% ${rand(48,84)}%, ${mid} 0%, transparent 72%)`,
+    `linear-gradient(${angle}deg, ${deep} 0%, ${mid} 48%, ${mist} 100%)`
+  ].join(', ');
+}
+function applyHeroHalo(background) {
+  if (heroHalo) heroHalo.style.background = background;
+}
+applyHeroHalo(createRandomHalo());
+
 const homeSearchDrafts = new Map();
+const homeTabHalos = new Map();
 let homeSearchTab;
 function desktopActivateHomeTab(id) {
   if (homeSearchTab === id) return;
   if (homeSearchTab !== undefined) homeSearchDrafts.set(homeSearchTab,query.value);
   homeSearchTab = id;
   query.value = homeSearchDrafts.get(id) || '';
+  if (!homeTabHalos.has(id)) homeTabHalos.set(id, createRandomHalo());
+  applyHeroHalo(homeTabHalos.get(id));
 }
 function desktopForgetHomeTab(id) {
   if (homeSearchTab === id) homeSearchTab = undefined;
   homeSearchDrafts.delete(id);
+  homeTabHalos.delete(id);
 }
 
 function desktopThemeMenu() {
