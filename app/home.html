@@ -275,9 +275,29 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 #history-list li{min-height:0;padding:10px 12px}
 #history-list time{font-size:.8rem}
 header a{font:700 24px var(--type-heading,Georgia,serif);color:inherit;text-decoration:none}
-main{max-width:920px;margin:auto;padding:24px}
+.home-layout{max-width:1200px;margin:auto;padding:24px;display:grid;grid-template-columns:minmax(0,920px) 210px;gap:24px;align-items:start;justify-content:center}
+main.home-main{min-width:0;max-width:none;margin:0;padding:0}
+.home-side{display:flex;flex-direction:column;justify-content:space-between;gap:20px;position:sticky;top:24px;min-height:calc(100dvh - 130px)}
+.date-card{padding:18px 16px;border-radius:20px;background:var(--soft);border:1px solid var(--line);text-align:center}
+#live-weekday{font-size:.82rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+#live-date{font:700 1.9rem/1.1 var(--type-heading,Georgia,serif);margin:6px 0 4px;letter-spacing:-.02em}
+#live-year{font-size:.9rem;font-weight:600;opacity:.75}
+.grid-sliders{padding:16px;border-radius:18px;background:var(--soft);border:1px solid var(--line);display:grid;gap:12px}
+.grid-sliders-title{font-size:.8rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
+.slider-control{display:grid;gap:5px;font-size:.88rem;font-weight:650}
+.slider-control span{display:flex;align-items:center;justify-content:space-between}
+.slider-control input[type=range]{width:100%;margin:0;padding:0;border:0;background:transparent;accent-color:var(--accent);cursor:pointer}
+@media(max-width:1040px){.home-layout{grid-template-columns:1fr;max-width:920px}.home-side{position:static;min-height:0;flex-direction:row;flex-wrap:wrap;align-items:stretch}.date-card,.grid-sliders{flex:1 1 220px}}
 .hero{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;min-height:clamp(210px,27vw,300px);padding:36px 20px 32px;background:var(--soft);border-radius:24px}
-.hero-halo{position:absolute;inset:-22%;z-index:-1;filter:blur(40px) saturate(1.18);transform:scale(1.06);transition:background .5s ease}
+.hero-halo{position:absolute;inset:-24%;z-index:-1;filter:blur(42px) saturate(1.22);opacity:0;transition:opacity 3.6s ease-in-out;animation:halo-cycle 22s ease-in-out infinite alternate;will-change:transform,filter,opacity}
+.hero-halo.is-visible{opacity:1}
+@keyframes halo-cycle{
+  0%{transform:scale(1.06) translate3d(-2%,-1%,0) rotate(0deg);filter:blur(42px) saturate(1.18) hue-rotate(0deg)}
+  50%{transform:scale(1.14) translate3d(2%,2%,0) rotate(4deg);filter:blur(46px) saturate(1.3) hue-rotate(42deg)}
+  100%{transform:scale(1.08) translate3d(-1%,3%,0) rotate(-3deg);filter:blur(40px) saturate(1.24) hue-rotate(-32deg)}
+}
+.hero-time{position:absolute;top:20px;left:24px;z-index:1;text-align:left;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.35)}
+#live-time{display:block;font:700 clamp(26px,3.2vw,40px)/1.05 var(--type-heading,Georgia,serif);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(to bottom,transparent 40%,color-mix(in srgb,var(--ink),transparent 88%));pointer-events:none}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 h1{font:700 clamp(46px,9vw,110px)/1 var(--type-heading,Georgia,serif);letter-spacing:-.05em;margin:0 0 24px}
@@ -293,10 +313,10 @@ input{padding:10px 12px;border:1px solid var(--line);border-radius:9px;backgroun
 .primary{background:var(--primary-bg,var(--ink));color:var(--primary-text,var(--paper));border-color:var(--primary-bg,var(--ink))}
 section{padding-top:28px}
 .heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
-#items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,max(140px, (100% - 48px) / 5)),1fr));gap:12px;padding:0;list-style:none}
-li{position:relative;display:grid;min-height:116px;padding:8px;background:var(--soft);border:1px solid var(--line);border-radius:12px;min-width:0}
+#items{--fav-cols:5;--fav-rows:3;--fav-icon:112px;--fav-icon-font:56px;--fav-row-h:168px;display:grid;grid-template-columns:repeat(var(--fav-cols),minmax(0,1fr));grid-auto-rows:var(--fav-row-h);gap:12px;padding:4px 2px;list-style:none;max-height:calc(var(--fav-rows) * var(--fav-row-h) + (var(--fav-rows) - 1) * 12px + 8px);overflow-y:auto;scrollbar-width:thin}
+li{position:relative;display:grid;min-height:0;padding:8px;background:var(--soft);border:1px solid var(--line);border-radius:12px;min-width:0}
 li a{color:inherit;text-decoration:none;font-weight:650;overflow-wrap:anywhere}
-.favorite-card{min-height:164px;background:transparent;border:0;user-select:none;touch-action:none}
+.favorite-card{min-height:0;background:transparent;border:0;user-select:none;touch-action:none}
 .favorite-card .favorite-link{cursor:grab}
 .favorite-card.dragging{opacity:.22}
 .favorite-card.dragging .favorite-icon{transform:none;box-shadow:none}
@@ -340,7 +360,7 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none!imp
 #folder-controls{margin-top:12px}
 #folder-form,#favorite-form{padding-top:13px}
 form[hidden]{display:none}
-.favorite-icon{display:grid;place-items:center;position:relative;flex:none;width:112px;height:112px;border-radius:24px;background:var(--paper);font-size:56px;box-shadow:0 6px 18px color-mix(in srgb,var(--ink),transparent 88%),0 1px 3px color-mix(in srgb,var(--ink),transparent 90%);transition:transform .16s ease,box-shadow .16s ease}
+.favorite-icon{display:grid;place-items:center;position:relative;flex:none;width:var(--fav-icon,112px);height:var(--fav-icon,112px);border-radius:22%;background:var(--paper);font-size:var(--fav-icon-font,56px);box-shadow:0 6px 18px color-mix(in srgb,var(--ink),transparent 88%),0 1px 3px color-mix(in srgb,var(--ink),transparent 90%);transition:transform .16s ease,box-shadow .16s ease}
 .favorite-link:hover .favorite-icon{transform:translateY(-3px);box-shadow:0 10px 24px color-mix(in srgb,var(--ink),transparent 84%),0 2px 6px color-mix(in srgb,var(--ink),transparent 88%)}
 .favorite-icon img{position:absolute;inset:0;width:100%;height:100%;padding:12px;object-fit:contain;background:var(--paper);border-radius:inherit}
 li a:hover{text-decoration:underline}
@@ -350,9 +370,12 @@ li button{padding:4px 9px}
 #status:empty{display:none}
 </style>
 <header><a href="#" aria-label="Nour Browser home">Nour Browser</a><div class="toolbar"><details class="edit-menu" id="edit-menu"><summary>Edit</summary><div class="edit-actions"><button id="open-appearance" type="button">Appearance</button><button id="open-account" type="button">Account</button><button id="clear-history" type="button">Clear history</button></div></details><select id="theme" aria-label="Theme preset"><option value="pine">Pine &amp; Paper</option><option value="blue">Navy &amp; Mist</option></select></div></header>
-<main>
+<div class="home-layout">
+<main class="home-main">
 <div class="hero">
-<div class="hero-halo" id="hero-halo" aria-hidden="true"></div>
+<div class="hero-halo is-visible" id="hero-halo-a" aria-hidden="true"></div>
+<div class="hero-halo" id="hero-halo-b" aria-hidden="true"></div>
+<div class="hero-time" aria-live="off"><time id="live-time"></time></div>
 <h1 class="sr-only">Nour Browser</h1>
 <div class="search-row">
 <form id="search" action="https://www.google.com/search" method="get" target="_blank">
@@ -385,6 +408,25 @@ li button{padding:4px 9px}
 </details>
 </section>
 </main>
+<aside class="home-side" aria-label="Date and layout controls">
+<div class="date-card" aria-live="off">
+<div id="live-weekday"></div>
+<div id="live-date"></div>
+<div id="live-year"></div>
+</div>
+<div class="grid-sliders" aria-label="Favorites grid layout">
+<div class="grid-sliders-title">Favorites grid</div>
+<label class="slider-control">
+<span>X · Columns <strong id="grid-cols-value">5</strong></span>
+<input id="grid-cols" type="range" min="2" max="10" step="1" value="5" aria-label="Columns (X)">
+</label>
+<label class="slider-control">
+<span>Y · Rows <strong id="grid-rows-value">3</strong></span>
+<input id="grid-rows" type="range" min="1" max="8" step="1" value="3" aria-label="Rows (Y)">
+</label>
+</div>
+</aside>
+</div>
 <dialog id="favorite-icon-dialog" aria-labelledby="icon-edit-title">
 <h2 id="icon-edit-title">Edit favorite</h2>
 <label for="icon-edit-name">Website name</label>
@@ -921,6 +963,7 @@ function activateProfile(name) {
   favorites = read(profileKey('fieldnote-favorites'), [...starterFavorites]);
   folders = read(profileKey('fieldnote-folders'), []);
   applyAppearance(readAppearance());
+  loadGridLayout();
   activeFolder = '';
   showFavoriteForm(false);
   folderForm.hidden = true;
@@ -1302,7 +1345,58 @@ document.querySelector('#clear-history').addEventListener('click', () => {
 });
 
 refreshHistory();
-const heroHalo = document.querySelector('#hero-halo');
+const heroHaloA = document.querySelector('#hero-halo-a');
+const heroHaloB = document.querySelector('#hero-halo-b');
+const liveTime = document.querySelector('#live-time');
+const liveWeekday = document.querySelector('#live-weekday');
+const liveDate = document.querySelector('#live-date');
+const liveYear = document.querySelector('#live-year');
+const gridColsInput = document.querySelector('#grid-cols');
+const gridRowsInput = document.querySelector('#grid-rows');
+const gridColsValue = document.querySelector('#grid-cols-value');
+const gridRowsValue = document.querySelector('#grid-rows-value');
+
+function updateClockAndDate() {
+  const now = new Date();
+  if (liveTime) {
+    liveTime.textContent = now.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+    liveTime.dateTime = now.toISOString();
+  }
+  if (liveWeekday) liveWeekday.textContent = now.toLocaleDateString([], {weekday:'long'});
+  if (liveDate) liveDate.textContent = now.toLocaleDateString([], {month:'short', day:'numeric'});
+  if (liveYear) liveYear.textContent = String(now.getFullYear());
+}
+updateClockAndDate();
+setInterval(updateClockAndDate, 1000);
+
+function applyGridLayout(cols, rows) {
+  const c = Math.max(2, Math.min(10, Math.round(Number(cols) || 5)));
+  const r = Math.max(1, Math.min(8, Math.round(Number(rows) || 3)));
+  const iconSize = c <= 5 ? 112 : c === 6 ? 94 : c === 7 ? 82 : c === 8 ? 72 : c === 9 ? 64 : 58;
+  const rowHeight = iconSize + 56;
+  items.style.setProperty('--fav-cols', String(c));
+  items.style.setProperty('--fav-rows', String(r));
+  items.style.setProperty('--fav-icon', iconSize + 'px');
+  items.style.setProperty('--fav-icon-font', Math.round(iconSize * 0.5) + 'px');
+  items.style.setProperty('--fav-row-h', rowHeight + 'px');
+  if (gridColsInput) gridColsInput.value = String(c);
+  if (gridRowsInput) gridRowsInput.value = String(r);
+  if (gridColsValue) gridColsValue.textContent = String(c);
+  if (gridRowsValue) gridRowsValue.textContent = String(r);
+  return {cols: c, rows: r};
+}
+function loadGridLayout() {
+  const saved = read(profileKey('fieldnote-grid'), {cols:5, rows:3});
+  applyGridLayout(saved?.cols, saved?.rows);
+}
+function onGridSliderInput() {
+  const next = applyGridLayout(gridColsInput.value, gridRowsInput.value);
+  write(profileKey('fieldnote-grid'), next);
+}
+gridColsInput?.addEventListener('input', onGridSliderInput);
+gridRowsInput?.addEventListener('input', onGridSliderInput);
+loadGridLayout();
+
 const haloPalettes = [
   ['#f26f55','#f4c892','#6d7698','#5d4a44','#28202c'],
   ['#ff8a65','#ffd59a','#7e88b8','#6b535e','#2b2535'],
@@ -1316,6 +1410,7 @@ const haloPalettes = [
   ['#ec8f5e','#f3b664','#6f8f72','#4b5a52','#232b28']
 ];
 let lastHaloPalette = -1;
+let haloFront = 0;
 function createRandomHalo() {
   let index = Math.floor(Math.random() * haloPalettes.length);
   if (haloPalettes.length > 1 && index === lastHaloPalette) {
@@ -1333,10 +1428,28 @@ function createRandomHalo() {
     `linear-gradient(${angle}deg, ${deep} 0%, ${mid} 48%, ${mist} 100%)`
   ].join(', ');
 }
-function applyHeroHalo(background) {
-  if (heroHalo) heroHalo.style.background = background;
+function applyHeroHalo(background, immediate = false) {
+  if (!heroHaloA || !heroHaloB) return;
+  if (immediate) {
+    heroHaloA.style.background = background;
+    heroHaloA.classList.add('is-visible');
+    heroHaloB.classList.remove('is-visible');
+    haloFront = 0;
+    return;
+  }
+  const incoming = haloFront === 0 ? heroHaloB : heroHaloA;
+  const outgoing = haloFront === 0 ? heroHaloA : heroHaloB;
+  incoming.style.background = background;
+  incoming.classList.add('is-visible');
+  outgoing.classList.remove('is-visible');
+  haloFront = haloFront === 0 ? 1 : 0;
 }
-applyHeroHalo(createRandomHalo());
+applyHeroHalo(createRandomHalo(), true);
+setInterval(() => {
+  const next = createRandomHalo();
+  if (homeSearchTab !== undefined) homeTabHalos.set(homeSearchTab, next);
+  applyHeroHalo(next);
+}, 6000);
 
 const homeSearchDrafts = new Map();
 const homeTabHalos = new Map();
