@@ -280,7 +280,9 @@ main{max-width:920px;margin:auto;padding:24px}
 h1{font:700 clamp(46px,9vw,110px)/1 var(--type-heading,Georgia,serif);letter-spacing:-.05em;margin:0 0 24px}
 h2{font:700 30px var(--type-heading,Georgia,serif);margin:0}
 form{display:flex;gap:10px;flex-wrap:wrap}
-#search{margin:auto;max-width:600px;padding:8px;background:var(--paper);border:1px solid var(--line);border-radius:16px}
+.search-row{display:flex;align-items:stretch;justify-content:center;gap:10px;max-width:740px;margin:auto;flex-wrap:wrap}
+#search{flex:1 1 420px;margin:0;max-width:600px;padding:8px;background:var(--paper);border:1px solid var(--line);border-radius:16px}
+#image-search{padding:10px 16px;border-radius:16px;font-weight:650;white-space:nowrap}
 input::placeholder{color:var(--muted,#596962);opacity:1}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
 input{padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper);min-width:0}
@@ -348,10 +350,13 @@ li button{padding:4px 9px}
 <main>
 <div class="hero">
 <h1>Nour Browser</h1>
+<div class="search-row">
 <form id="search" action="https://www.google.com/search" method="get" target="_blank">
 <input type="search" name="q" id="query" aria-label="Search the web or enter a URL" placeholder="Search the web or enter a URL" required>
 <button class="primary">Search</button>
 </form>
+<button id="image-search" type="button">Image search</button>
+</div>
 </div>
 <section aria-labelledby="favorites-title">
 <div class="heading"><h2 id="favorites-title">Favorites</h2><button id="add" aria-expanded="false" aria-controls="favorite-form">＋ Add favorite</button></div>
@@ -626,6 +631,14 @@ search.addEventListener('submit', event => {
     results.searchParams.set('q', value);
     recordHistory(value, results.href);
   }
+});
+document.querySelector('#image-search').addEventListener('click', () => {
+  const value = query.value.trim();
+  const target = value
+    ? new URL('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(value))
+    : new URL('https://images.google.com/');
+  recordHistory(value ? value + ' (Images)' : 'Google Images', target.href);
+  window.open(target.href, '_blank', 'noopener,noreferrer');
 });
 const starterFavorites = [
   {name:'Are.na', url:'https://www.are.na/'},
