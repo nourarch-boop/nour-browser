@@ -267,12 +267,13 @@ function showYouTubePicker(address = addressOf(activeTab)) {
     return;
   }
   const dialog = new BrowserWindow({
-    parent:window,modal:true,show:false,width:480,height:480,minWidth:400,minHeight:360,
+    parent:window,modal:true,show:false,width:480,height:520,minWidth:400,minHeight:380,
     autoHideMenuBar:true,title:'Download video · Nour Browser',backgroundColor:'#10203a',
     webPreferences:{...preferences,preload:path.join(__dirname,'youtube-preload.cjs')}
   });
   const directory = youtube.dateDirectory(app.getPath('documents'));
-  const picker = {dialog,directory,url,info:availableYouTubeResolutions(url),profile:selectedProfile()};
+  const playlistUrl = youtube.playlistAddress(address);
+  const picker = {dialog,directory,url,playlistUrl,info:availableYouTubeResolutions(url),profile:selectedProfile()};
   youtubePicker = picker;
   dialog.webContents.on('will-navigate',event => event.preventDefault());
   dialog.webContents.setWindowOpenHandler(() => ({action:'deny'}));
@@ -348,19 +349,47 @@ ipcMain.on('youtube:open-picker',event => {
   showYouTubePicker();
 });
 
-ipcMain.handle('youtube:picker',async (event,action,height) => {
+const activeYouTubeIds = new Set();
+let youtubePlaylistQueue = Promise.resolve();
+
+function enqueueYouTubeDownload(title, url, id, height, directory, {allowLowerHeight = false, sequential = false} = {}) {
+  if (id) activeYouTubeIds.add(id);
+  const runDownload = options => youtube.saveVideo(youtubeExecutable, url, height, directory, {...options, allowLowerHeight})
+    .finally(() => { if (id) activeYouTubeIds.delete(id); });
+  if (!sequential) {
+    downloads.startExternal(title, runDownload);
+    return;
+  }
+  const previous = youtubePlaylistQueue;
+  let release;
+  youtubePlaylistQueue = new Promise(resolve => { release = resolve; });
+  downloads.startExternal(title, async options => {
+    try {
+      await previous;
+      if (options.signal.aborted) throw options.signal.reason;
+      return await runDownload(options);
+    } catch (error) {
+      if (id) activeYouTubeIds.delete(id);
+      throw error;
+    } finally {
+      release();
+    }
+  });
+}
+
+ipcMain.handle('youtube:picker',async (event,action,payload) => {
   const picker = youtubePicker;
   if (!picker || event.sender !== picker.dialog.webContents
       || event.senderFrame?.url !== require('node:url').pathToFileURL(youtubePage).href) return {ok:false};
   if (action === 'details') {
     const profile = await picker.profile;
     const auto = await youtubeAutoEnabled(profile);
-    return {...await picker.info,directory:picker.directory,auto};
+    return {...await picker.info,directory:picker.directory,auto,hasPlaylist:Boolean(picker.playlistUrl)};
   }
-  if (action === 'auto' && typeof height === 'boolean') {
+  if (action === 'auto' && typeof payload === 'boolean') {
     const profile = await picker.profile;
     const ok = await home.webContents.executeJavaScript(
-      "write(profileKey('youtube-auto-download'," + JSON.stringify(profile) + ")," + height + ")"
+      "write(profileKey('youtube-auto-download'," + JSON.stringify(profile) + ")," + payload + ")"
     );
     return {ok};
   }
@@ -369,13 +398,44 @@ ipcMain.handle('youtube:picker',async (event,action,height) => {
     return {ok:true};
   }
   if (action !== 'start') return {ok:false};
+  const height = typeof payload === 'number' ? payload : payload?.height;
+  const downloadPlaylist = Boolean(typeof payload === 'object' && payload?.playlist);
   const info = await picker.info;
   if (!info.ok || !info.heights.includes(height) || picker !== youtubePicker || picker.started) {
     return {ok:false,message:'Choose an available resolution.'};
   }
   picker.started = true;
-  downloads.startExternal(info.title,options =>
-    youtube.saveVideo(youtubeExecutable,picker.url,height,picker.directory,options));
+  if (downloadPlaylist && picker.playlistUrl) {
+    try {
+      const items = await youtube.listPlaylistVideos(youtubeExecutable, picker.playlistUrl, {maxItems: 20});
+      if (picker !== youtubePicker) return {ok:false};
+      const existing = await youtube.existingVideoIds(path.join(app.getPath('documents'), 'MYVIDEOS'));
+      const homeVideos = path.join(app.getPath('home'), 'MYVIDEOS');
+      if (homeVideos !== path.join(app.getPath('documents'), 'MYVIDEOS')) {
+        for (const id of await youtube.existingVideoIds(homeVideos)) existing.add(id);
+      }
+      const fresh = [];
+      for (const item of items) {
+        if (existing.has(item.id) || activeYouTubeIds.has(item.id)) continue;
+        existing.add(item.id);
+        fresh.push(item);
+      }
+      if (!fresh.length) {
+        picker.started = false;
+        return {ok:false,message:'All playlist videos are already downloaded (no duplicates).'};
+      }
+      for (const item of fresh) {
+        enqueueYouTubeDownload(item.title, item.url, item.id, height, picker.directory, {allowLowerHeight: true, sequential: true});
+      }
+      setImmediate(() => { if (!picker.dialog.isDestroyed()) picker.dialog.close(); });
+      return {ok:true, queued: fresh.length};
+    } catch (error) {
+      picker.started = false;
+      return {ok:false,message:error.message || 'Could not load the playlist.'};
+    }
+  }
+  const id = youtube.videoIdFromAddress(picker.url);
+  enqueueYouTubeDownload(info.title, picker.url, id, height, picker.directory);
   setImmediate(() => { if (!picker.dialog.isDestroyed()) picker.dialog.close(); });
   return {ok:true};
 });

@@ -3,6 +3,8 @@
   const save = document.querySelector('#save');
   const form = document.querySelector('#video-form');
   const auto = document.querySelector('#auto-download');
+  const playlistOption = document.querySelector('#playlist-option');
+  const playlist = document.querySelector('#download-playlist');
   const stop = document.querySelector('#stop-auto');
   let timer;
   let starting = false;
@@ -18,6 +20,10 @@
     status.textContent = message;
   }
   stop.onclick = () => stopCountdown('Automatic download canceled for this video.');
+  playlist.onchange = () => {
+    stopCountdown();
+    save.textContent = playlist.checked ? 'Download playlist (max 20)' : 'Download';
+  };
   auto.onchange = async () => {
     const enabled = auto.checked;
     if (!enabled) stopCountdown();
@@ -39,9 +45,11 @@
     starting = true;
     save.disabled = true;
     auto.disabled = true;
+    playlist.disabled = true;
+    if (playlist.checked) status.textContent = 'Loading playlist (up to 20 unique videos)…';
     try {
       const height = Number(new FormData(form).get('height'));
-      const result = await window.videoDownload.request('start',height);
+      const result = await window.videoDownload.request('start',{height,playlist:playlist.checked});
       if (result.ok) return;
       status.textContent = result.message;
     } catch {
@@ -50,6 +58,7 @@
     starting = false;
     save.disabled = false;
     auto.disabled = false;
+    playlist.disabled = false;
   }
   form.onsubmit = event => {event.preventDefault();void start();};
   document.querySelector('#resolution-picker').onchange = () => stopCountdown();
@@ -77,6 +86,7 @@
       choices.append(label);
     }
     document.querySelector('#resolution-picker').hidden = false;
+    if (result.hasPlaylist) playlistOption.hidden = false;
     status.textContent = '';
     save.disabled = false;
     if (auto.checked) {
