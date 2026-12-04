@@ -275,19 +275,21 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 #history-list li{min-height:0;padding:10px 12px}
 #history-list time{font-size:.8rem}
 header a{font:700 24px var(--type-heading,Georgia,serif);color:inherit;text-decoration:none}
-.home-layout{max-width:1200px;margin:auto;padding:24px;display:grid;grid-template-columns:minmax(0,920px) 210px;gap:24px;align-items:start;justify-content:center}
+.home-layout{position:relative;margin:14px 22px 22px;padding:24px 28px 32px;min-height:calc(100dvh - 96px);border:1.5px solid color-mix(in srgb,var(--ink),transparent 25%);border-radius:4px;display:grid;grid-template-columns:minmax(0,920px) 220px;gap:24px;align-items:start;justify-content:center}
 main.home-main{min-width:0;max-width:none;margin:0;padding:0}
-.home-side{display:flex;flex-direction:column;justify-content:space-between;gap:20px;position:sticky;top:24px;min-height:calc(100dvh - 130px)}
-.date-card{padding:18px 16px;border-radius:20px;background:var(--soft);border:1px solid var(--line);text-align:center}
-#live-weekday{font-size:.82rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
-#live-date{font:700 1.9rem/1.1 var(--type-heading,Georgia,serif);margin:6px 0 4px;letter-spacing:-.02em}
-#live-year{font-size:.9rem;font-weight:600;opacity:.75}
-.grid-sliders{padding:16px;border-radius:18px;background:var(--soft);border:1px solid var(--line);display:grid;gap:12px}
-.grid-sliders-title{font-size:.8rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
-.slider-control{display:grid;gap:5px;font-size:.88rem;font-weight:650}
+.home-side{display:flex;flex-direction:column;justify-content:flex-start;gap:20px}
+.date-card{padding:8px 4px;background:transparent;border:0;text-align:left}
+#live-weekday{font-size:.82rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+#live-date{font:700 1.85rem/1.15 var(--type-heading,Georgia,serif);margin:6px 0 4px;letter-spacing:-.02em;white-space:nowrap}
+#live-year{font-size:.92rem;font-weight:600;opacity:.75}
+.grid-sliders{position:absolute;right:24px;bottom:20px;z-index:2;width:180px;padding:0;background:transparent;border:0;display:grid;gap:10px}
+.grid-sliders-title{font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.7}
+.slider-control{display:grid;gap:6px;font-size:.84rem;font-weight:650}
 .slider-control span{display:flex;align-items:center;justify-content:space-between}
-.slider-control input[type=range]{width:100%;margin:0;padding:0;border:0;background:transparent;accent-color:var(--accent);cursor:pointer}
-@media(max-width:1040px){.home-layout{grid-template-columns:1fr;max-width:920px}.home-side{position:static;min-height:0;flex-direction:row;flex-wrap:wrap;align-items:stretch}.date-card,.grid-sliders{flex:1 1 220px}}
+.slider-control input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;padding:0;border:0;background:transparent;accent-color:#111;cursor:pointer}
+.slider-control input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:999px;background:#111}
+.slider-control input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;background:#111;margin-top:-5px;border:0;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+@media(max-width:1040px){.home-layout{grid-template-columns:1fr;margin:10px 12px 14px;padding:16px 16px 96px}.home-side{flex-direction:row;flex-wrap:wrap;align-items:stretch}.date-card{flex:1 1 200px}}
 .hero{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;min-height:clamp(210px,27vw,300px);padding:36px 20px 32px;background:var(--soft);border-radius:24px}
 .hero-halo{position:absolute;inset:-24%;z-index:-1;filter:blur(42px) saturate(1.22);opacity:0;transition:opacity 3.6s ease-in-out;animation:halo-cycle 22s ease-in-out infinite alternate;will-change:transform,filter,opacity}
 .hero-halo.is-visible{opacity:1}
@@ -1363,7 +1365,7 @@ function updateClockAndDate() {
     liveTime.dateTime = now.toISOString();
   }
   if (liveWeekday) liveWeekday.textContent = now.toLocaleDateString([], {weekday:'long'});
-  if (liveDate) liveDate.textContent = now.toLocaleDateString([], {month:'short', day:'numeric'});
+  if (liveDate) liveDate.textContent = now.toLocaleDateString([], {month:'long', day:'numeric'}).toUpperCase();
   if (liveYear) liveYear.textContent = String(now.getFullYear());
 }
 updateClockAndDate();
