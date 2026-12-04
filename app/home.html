@@ -322,6 +322,7 @@ li a{color:inherit;text-decoration:none;font-weight:650;overflow-wrap:anywhere}
 .edit-favorite-icon{left:5px}
 #favorite-icon-dialog{width:min(calc(100% - 28px),420px);padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink)}
 #favorite-icon-dialog::backdrop{background:#10252566}
+#favorite-icon-dialog input[type=text]{width:100%;margin-top:5px}
 #icon-paste{display:grid;justify-items:center;gap:10px;margin:14px 0;padding:18px;border:1px dashed var(--accent);border-radius:12px;background:var(--soft);text-align:center}
 #icon-paste:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #icon-preview .favorite-icon{width:96px;height:96px}
@@ -371,9 +372,10 @@ li button{padding:4px 9px}
 </section>
 </main>
 <dialog id="favorite-icon-dialog" aria-labelledby="icon-edit-title">
-<h2 id="icon-edit-title">Edit favorite icon</h2>
-<p id="icon-edit-name"></p>
-<div id="icon-paste" tabindex="0" autofocus aria-label="Paste a copied image here">
+<h2 id="icon-edit-title">Edit favorite</h2>
+<label for="icon-edit-name">Website name</label>
+<input id="icon-edit-name" type="text" placeholder="Website name" required>
+<div id="icon-paste" tabindex="0" aria-label="Paste a copied image here">
 <div id="icon-preview"></div>
 <span>Click here, then press <kbd>Ctrl+V</kbd> to paste a copied image.</span>
 </div>
@@ -382,7 +384,7 @@ li button{padding:4px 9px}
 <div id="icon-edit-actions">
 <button id="reset-favorite-icon" type="button">Use website icon</button>
 <button id="cancel-favorite-icon" type="button">Cancel</button>
-<button id="save-favorite-icon" type="button" class="primary">Save icon</button>
+<button id="save-favorite-icon" type="button" class="primary">Save</button>
 </div>
 </dialog>
 <dialog id="account-dialog" aria-labelledby="account-title">
@@ -730,8 +732,8 @@ function render() {
     const editIcon = document.createElement('button');
     editIcon.className = 'edit-favorite-icon';
     editIcon.textContent = '✎';
-    editIcon.title = 'Edit icon';
-    editIcon.setAttribute('aria-label', 'Edit icon for ' + name);
+    editIcon.title = 'Edit favorite';
+    editIcon.setAttribute('aria-label', 'Edit ' + name);
     editIcon.addEventListener('click', () => openIconEditor(favorite, parsed));
     const remove = document.createElement('button');
     remove.className = 'remove-favorite';
@@ -1248,7 +1250,7 @@ let iconEdit;
 
 function showIconDraft() {
   const {favorite,url,draft} = iconEdit;
-  iconPreview.replaceChildren(favoriteIcon(url,favorite.name,draft));
+  iconPreview.replaceChildren(favoriteIcon(url,iconName.value.trim() || favorite.name,draft));
 }
 
 function trimWhiteBorder(source) {
@@ -1337,23 +1339,35 @@ function openIconEditor(favorite, url) {
     favorite,url,profile:activeProfile,draft:favorite.customIcon,
     pending:false,source:null
   };
-  iconName.textContent = favorite.name;
+  iconName.value = favorite.name;
   iconStatus.textContent = '';
   saveIcon.disabled = false;
   trimBackground.checked = true;
   trimBackground.disabled = true;
   showIconDraft();
   iconDialog.showModal();
-  pasteArea.focus();
+  iconName.focus();
+  iconName.select();
 }
 
+iconName.addEventListener('input', () => {
+  if (iconEdit) showIconDraft();
+});
+iconName.addEventListener('keydown', event => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    saveIcon.click();
+  }
+});
+
 iconDialog.addEventListener('paste', async event => {
-  event.preventDefault();
-  const session = iconEdit;
-  if (!session || session.pending) return;
   const clipboard = event.clipboardData;
   const file = Array.from(clipboard?.files || [])
     .find(item => /^image\/(png|jpe?g|webp|bmp|gif)$/i.test(item.type));
+  if (event.target === iconName && !file) return;
+  event.preventDefault();
+  const session = iconEdit;
+  if (!session || session.pending) return;
   if (!file || file.size > 32 * 1024 * 1024) {
     iconStatus.textContent = 'Copy a screenshot or image up to 32 MB, then paste it here.';
     return;
@@ -1406,17 +1420,23 @@ document.querySelector('#cancel-favorite-icon').addEventListener('click', () => 
 saveIcon.addEventListener('click', () => {
   const {favorite,draft,profile,pending} = iconEdit;
   if (pending || profile !== activeProfile || !favorites.includes(favorite)) return;
-  const updated = {...favorite,customIcon:draft};
+  const nextName = iconName.value.trim();
+  if (!nextName) {
+    iconStatus.textContent = 'Enter a website name.';
+    iconName.focus();
+    return;
+  }
+  const updated = {...favorite,name:nextName,customIcon:draft};
   const next = favorites.map(item => item === favorite ? updated : item);
   if (!write(profileKey('fieldnote-favorites'),next)) {
-    iconStatus.textContent = 'The icon could not be saved. Your profile storage may be full.';
+    iconStatus.textContent = 'The favorite could not be saved. Your profile storage may be full.';
     return;
   }
   favorites = next;
   iconDialog.close();
   render();
   add.focus();
-  status.textContent = 'Icon updated for ' + favorite.name + '.';
+  status.textContent = 'Updated ' + nextName + '.';
 });
 
 render();
