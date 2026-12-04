@@ -978,8 +978,20 @@ app.whenReady().then(async () => {
   },{testDirectory:smokeTest ? path.join(app.getPath('userData'),'test-downloads') : undefined});
   webSession.on('will-download',downloads.start);
   session.defaultSession.on('will-download',downloads.start);
-  webSession.setPermissionRequestHandler((_contents,_permission,reply) => reply(false));
-  webSession.setPermissionCheckHandler(() => false);
+  const chromeUserAgent = webSession.getUserAgent()
+    .replace(/\s*(?:Nour Browser|nour-browser|Electron)\/[^\s]+/gi, '');
+  webSession.setUserAgent(chromeUserAgent);
+  const allowedWebPermissions = new Set([
+    'storage-access',
+    'top-level-storage-access',
+    'persistent-storage',
+    'clipboard-sanitized-write',
+    'clipboard-read',
+    'fullscreen',
+    'mediaKeySystem'
+  ]);
+  webSession.setPermissionRequestHandler((_contents,permission,reply) => reply(allowedWebPermissions.has(permission)));
+  webSession.setPermissionCheckHandler((_contents,permission) => allowedWebPermissions.has(permission));
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'File',submenu:[
       {label:'New Tab',accelerator:'Ctrl+T',click:() => newTab()},
