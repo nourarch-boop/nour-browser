@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NourBrowser" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#E1E9DA</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#F6F2E9</item>
+    </style>
+</resources>
