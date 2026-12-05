@@ -318,12 +318,16 @@ section{padding-top:28px}
 #items{--fav-cols:5;--fav-rows:3;--fav-icon:112px;--fav-icon-font:56px;--fav-row-h:168px;display:grid;grid-template-columns:repeat(var(--fav-cols),minmax(0,1fr));grid-auto-rows:var(--fav-row-h);gap:12px;padding:4px 2px;list-style:none;max-height:calc(var(--fav-rows) * var(--fav-row-h) + (var(--fav-rows) - 1) * 12px + 8px);overflow-y:auto;scrollbar-width:thin}
 li{position:relative;display:grid;min-height:0;padding:8px;background:var(--soft);border:1px solid var(--line);border-radius:12px;min-width:0}
 li a{color:inherit;text-decoration:none;font-weight:650;overflow-wrap:anywhere}
-.favorite-card{min-height:0;background:transparent;border:0;user-select:none;touch-action:none}
+.favorite-card{min-height:0;background:transparent;border:0;user-select:none}
 .favorite-card .favorite-link{cursor:grab}
+.favorite-drag-handle{display:none;position:absolute;bottom:0;right:0;width:36px;height:32px;place-items:center;touch-action:none;cursor:grab}
+@media (any-pointer:coarse){
+  .favorite-drag-handle{display:grid}
+}
 .favorite-card.dragging{opacity:.22}
 .favorite-card.dragging .favorite-icon{transform:none;box-shadow:none}
 .drag-ghost{position:fixed;z-index:1000;pointer-events:none;margin:0;list-style:none;opacity:.94;transform:scale(1.06);filter:drop-shadow(0 14px 26px rgba(0,0,0,.22))}
-.drag-ghost .remove-favorite,.drag-ghost .edit-favorite-icon{display:none}
+.drag-ghost :is(.remove-favorite,.edit-favorite-icon,.favorite-drag-handle){display:none}
 body.reordering,body.reordering *{cursor:grabbing!important;user-select:none!important}
 .favorite-link,.tile-button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;min-width:0;width:100%}
 .group-name{font-family:var(--group-font,Outfit,system-ui,sans-serif);font-weight:var(--group-weight,400);letter-spacing:var(--group-tracking,.025em)}
@@ -836,6 +840,8 @@ function enableFavoriteDrag(row, favorite) {
   row.addEventListener('dragstart', event => event.preventDefault());
   row.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.target.closest('button')) return;
+    if (event.pointerType === 'touch' && !event.target.closest('.favorite-drag-handle')) return;
+    const pointerId = event.pointerId;
     const startX = event.clientX;
     const startY = event.clientY;
     let active = false;
@@ -844,6 +850,7 @@ function enableFavoriteDrag(row, favorite) {
     let offsetY = 0;
 
     function onMove(moveEvent) {
+      if (moveEvent.pointerId !== pointerId) return;
       if (!active) {
         if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 6) return;
         active = true;
@@ -871,7 +878,8 @@ function enableFavoriteDrag(row, favorite) {
       else target.before(row);
     }
 
-    function onEnd() {
+    function onEnd(endEvent) {
+      if (endEvent.pointerId !== pointerId) return;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onEnd);
       window.removeEventListener('pointercancel', onEnd);
@@ -941,7 +949,11 @@ function render() {
       add.focus();
       status.textContent = saved ? 'Removed ' + name + '.' : 'Removed for this session.';
     });
-    row.append(link, editIcon, remove);
+    const dragHandle = document.createElement('span');
+    dragHandle.className = 'favorite-drag-handle';
+    dragHandle.textContent = '⠿';
+    dragHandle.title = 'Drag to reorder ' + name;
+    row.append(link, editIcon, remove, dragHandle);
     items.append(row);
   }
   if (!activeFolder) {
