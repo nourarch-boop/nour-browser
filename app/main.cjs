@@ -971,6 +971,13 @@ ipcMain.on('browser:action', (event, action, value) => {
 });
 
 app.whenReady().then(async () => {
+  if (!smokeTest && typeof app.configureHostResolver === 'function') {
+    app.configureHostResolver({
+      enableBuiltInResolver: true,
+      secureDnsMode: 'automatic',
+      secureDnsServers: ['https://cloudflare-dns.com/dns-query', 'https://dns.google/dns-query']
+    });
+  }
   const webSession = session.fromPartition('persist:nour-web');
   downloads = downloadManager(data => {
     downloadsState = data;
