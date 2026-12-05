@@ -1,6 +1,7 @@
-package com.nourarch.browser
+package com.nour.browser
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.DownloadManager
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,6 +12,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -29,7 +31,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -42,10 +46,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnForward: Button
     private lateinit var browserContainer: View
     private lateinit var fullscreenContainer: FrameLayout
+    private lateinit var driveSync: GoogleDriveSync
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingConfigCallbackId: Int? = null
+    private val cloudBusy = AtomicBoolean(false)
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -57,11 +64,143 @@ class MainActivity : AppCompatActivity() {
         callback.onReceiveValue(uris)
     }
 
+    private val oauthConfigPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callbackId = pendingConfigCallbackId ?: return@registerForActivityResult
+        pendingConfigCallbackId = null
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri == null) {
+            cloudBusy.set(false)
+            resolveCloudJs(callbackId, JSONObject().put("ok", true).put("canceled", true))
+            return@registerForActivityResult
+        }
+        driveSync.runAsync({
+            try {
+                driveSync.importConfigFromUri(uri)
+                JSONObject().put("ok", true).put("configured", true)
+            } finally {
+                cloudBusy.set(false)
+            }
+        }) { response ->
+            resolveCloudJs(callbackId, response)
+        }
+    }
+
+    private fun resolveCloudJs(id: Int, payload: JSONObject) {
+        val quoted = JSONObject.quote(payload.toString())
+        runOnUiThread {
+            if (!isDestroyed) {
+                webView.evaluateJavascript("window.__androidCloudResolve && window.__androidCloudResolve($id, $quoted);", null)
+            }
+        }
+    }
+
+    inner class AndroidCloudBridge {
+        @JavascriptInterface
+        fun call(id: Int, action: String, payloadJson: String) {
+            if (action == "config-status") {
+                driveSync.runAsync({
+                    JSONObject()
+                        .put("ok", true)
+                        .put("configured", driveSync.hasConfig())
+                        .put("connected", driveSync.canAutoSync())
+                }) { resolveCloudJs(id, it) }
+                return
+            }
+
+            if (action == "sync") {
+                if (!driveSync.canAutoSync() || !cloudBusy.compareAndSet(false, true)) {
+                    resolveCloudJs(id, JSONObject().put("ok", true).put("skipped", true))
+                    return
+                }
+                driveSync.runAsync({
+                    try {
+                        val snapshot = JSONObject(payloadJson)
+                        driveSync.backup(snapshot, interactive = false)
+                        JSONObject().put("ok", true)
+                    } finally {
+                        cloudBusy.set(false)
+                    }
+                }) { resolveCloudJs(id, it) }
+                return
+            }
+
+            if (!cloudBusy.compareAndSet(false, true)) {
+                resolveCloudJs(id, JSONObject().put("ok", false).put("message", "A Google Drive operation is already running."))
+                return
+            }
+
+            if (action == "select-config") {
+                runOnUiThread {
+                    pendingConfigCallbackId = id
+                    try {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        }
+                        oauthConfigPickerLauncher.launch(intent)
+                    } catch (_: Exception) {
+                        pendingConfigCallbackId = null
+                        cloudBusy.set(false)
+                        resolveCloudJs(id, JSONObject().put("ok", false).put("message", "Could not open file picker."))
+                    }
+                }
+                return
+            }
+
+            driveSync.runAsync({
+                try {
+                    when (action) {
+                        "connect" -> {
+                            driveSync.authorize(interactive = true)
+                            var targetProfile = try {
+                                JSONObject("{\"v\":$payloadJson}").optString("v", "")
+                            } catch (_: Exception) {
+                                ""
+                            }
+                            var snapshot = if (targetProfile.isNotEmpty()) driveSync.restore(targetProfile, optional = true) else null
+                            if (snapshot == null) {
+                                snapshot = driveSync.restoreLatest()
+                                if (snapshot != null && targetProfile.isEmpty()) {
+                                    targetProfile = snapshot.optString("profile", "")
+                                }
+                            }
+                            val res = JSONObject().put("ok", true).put("vaultState", "none")
+                            if (targetProfile.isNotEmpty()) res.put("profile", targetProfile)
+                            if (snapshot != null) res.put("snapshot", snapshot)
+                            res
+                        }
+                        "backup" -> {
+                            val snapshot = JSONObject(payloadJson)
+                            driveSync.backup(snapshot, interactive = true)
+                            JSONObject().put("ok", true)
+                        }
+                        "restore" -> {
+                            val profile = try {
+                                JSONObject("{\"v\":$payloadJson}").optString("v", "")
+                            } catch (_: Exception) {
+                                ""
+                            }
+                            val snapshot = driveSync.restore(profile, optional = false)
+                            JSONObject().put("ok", true).put("snapshot", snapshot).put("vaultState", "none")
+                        }
+                        else -> JSONObject().put("ok", false).put("message", "Invalid Google Drive operation.")
+                    }
+                } finally {
+                    cloudBusy.set(false)
+                }
+            }) { resolveCloudJs(id, it) }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        driveSync = GoogleDriveSync(this)
         webView = findViewById(R.id.web_view)
         addressBar = findViewById(R.id.address_bar)
         progressBar = findViewById(R.id.progress_bar)
@@ -144,6 +283,8 @@ class MainActivity : AppCompatActivity() {
         settings.userAgentString = settings.userAgentString
             .replace("; wv", "")
             .replace(Regex("Version/\\d+\\.\\d+\\s+"), "")
+
+        webView.addJavascriptInterface(AndroidCloudBridge(), "_androidCloud")
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)

@@ -494,6 +494,31 @@ li button{padding:4px 9px}
 <div class="appearance-footer"><button id="cancel-appearance">Cancel</button><button id="save-appearance" class="primary">Save appearance</button></div>
 </dialog>
 <script>
+if (!window.profileCloud && window._androidCloud) {
+  const pendingCloudCalls = new Map();
+  let nextCloudCallId = 1;
+  window.__androidCloudResolve = (id, json) => {
+    const resolve = pendingCloudCalls.get(id);
+    if (!resolve) return;
+    pendingCloudCalls.delete(id);
+    try { resolve(JSON.parse(json)); } catch { resolve({ok:false, message:'Invalid response from Android Google Drive bridge.'}); }
+  };
+  const invokeAndroidCloud = (action, payload) => new Promise(resolve => {
+    const id = nextCloudCallId++;
+    pendingCloudCalls.set(id, resolve);
+    window._androidCloud.call(id, action, payload === undefined ? '' : JSON.stringify(payload));
+  });
+  window.profileCloud = {
+    openVault: () => Promise.resolve({ok:false, message:'Password vault is available on desktop.'}),
+    restoreVault: () => Promise.resolve({ok:true}),
+    configStatus: () => invokeAndroidCloud('config-status'),
+    selectConfig: () => invokeAndroidCloud('select-config'),
+    connect: profile => invokeAndroidCloud('connect', profile),
+    sync: snapshot => invokeAndroidCloud('sync', snapshot),
+    backup: snapshot => invokeAndroidCloud('backup', snapshot),
+    restore: profile => invokeAndroidCloud('restore', profile)
+  };
+}
 const theme = document.querySelector('#theme');
 const search = document.querySelector('#search');
 const query = document.querySelector('#query');

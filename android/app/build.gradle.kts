@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "com.nourarch.browser"
+    namespace = "com.nour.browser"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.nourarch.browser"
+        applicationId = "com.nour.browser"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.28.0"
+        versionCode = 2
+        versionName = "0.29.0"
     }
 
     buildTypes {
