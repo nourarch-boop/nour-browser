@@ -138,7 +138,6 @@ class MainActivity : AppCompatActivity() {
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
-                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
                         }
                         oauthConfigPickerLauncher.launch(intent)
                     } catch (_: Exception) {
