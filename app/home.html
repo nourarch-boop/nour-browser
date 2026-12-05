@@ -623,6 +623,8 @@ const presetHalos = {
   supernova:['#f90021','#8381ff','#ffca7c','#000b21','#000b21'],
   riviera:['#0008ed','#3efff9','#fbff81','#fff2df','#001a8a']
 };
+const haloPalettes = Object.values(presetHalos);
+let haloReady = false;
 const folderStyles = {layered:'Layered paper', outline:'Fine outline', label:'Color label', classic:'Classic folder'};
 const fonts = {
   system:['System Sans','system-ui,sans-serif'],
@@ -698,7 +700,7 @@ function applyAppearance(settings) {
   paintAppearance(document.documentElement, settings);
   theme.value = settings.palette;
   window.webTypography?.set(settings.websiteFont || 'default',settings.websiteWeight || 'default',settings.colors);
-  if (typeof syncHaloToPreset === 'function') syncHaloToPreset();
+  if (haloReady) syncHaloToPreset();
 }
 function saveAppearance(settings) {
   if (!write(profileKey('fieldnote-theme'), settings)) return false;
@@ -1467,7 +1469,6 @@ gridColsInput?.addEventListener('input', onGridSliderInput);
 gridRowsInput?.addEventListener('input', onGridSliderInput);
 loadGridLayout();
 
-const haloPalettes = Object.values(presetHalos);
 let lastHaloPalette = -1;
 let haloFront = 0;
 function buildHaloFromPalette(palette) {
@@ -1493,6 +1494,7 @@ function createRandomHalo() {
   return buildHaloFromPalette(haloPalettes[index]);
 }
 function syncHaloToPreset() {
+  if (!haloReady) return;
   const next = createRandomHalo();
   if (typeof homeSearchTab !== 'undefined' && homeSearchTab !== undefined) homeTabHalos.set(homeSearchTab, next);
   applyHeroHalo(next);
@@ -1513,6 +1515,7 @@ function applyHeroHalo(background, immediate = false) {
   outgoing.classList.remove('is-visible');
   haloFront = haloFront === 0 ? 1 : 0;
 }
+haloReady = true;
 applyHeroHalo(createRandomHalo(), true);
 setInterval(() => {
   const next = createRandomHalo();
