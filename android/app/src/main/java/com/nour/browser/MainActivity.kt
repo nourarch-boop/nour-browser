@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
 
     private val homeUrl = "file:///android_asset/home.html"
 
+    private val tabs = mutableListOf<WebView>()
     private lateinit var webView: WebView
     private lateinit var addressBar: EditText
     private lateinit var progressBar: ProgressBar
@@ -211,7 +212,18 @@ class MainActivity : AppCompatActivity() {
         val btnHome = findViewById<Button>(R.id.btn_home)
         val btnReload = findViewById<Button>(R.id.btn_reload)
 
+        tabs.add(webView)
         configureWebView()
+        renderTabs()
+        findViewById<Button>(R.id.new_tab).setOnClickListener {
+            val tab = WebView(this)
+            val parent = webView.parent as android.widget.LinearLayout
+            parent.addView(tab, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+            tabs.add(tab)
+            selectTab(tab)
+            configureWebView()
+            tab.loadUrl(homeUrl)
+        }
 
         btnBack.setOnClickListener {
             if (webView.canGoBack()) webView.goBack()
@@ -263,6 +275,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    private fun selectTab(tab: WebView) {
+        hideKeyboard()
+        webView.visibility = View.GONE
+        webView = tab
+        tab.visibility = View.VISIBLE
+        progressBar.visibility = View.GONE
+        updateNavigationUi(tab.url)
+        renderTabs()
+    }
+
+    private fun renderTabs() {
+        val strip = findViewById<android.widget.LinearLayout>(R.id.tab_list)
+        strip.removeAllViews()
+        for ((index, tab) in tabs.withIndex()) {
+            val active = tab === webView
+            val label = Button(this).apply {
+                text = tab.title?.take(24)?.ifBlank { null } ?: "Tab ${index + 1}"
+                isAllCaps = false
+                isSingleLine = true
+                setTextColor(android.graphics.Color.parseColor("#153A33"))
+                setBackgroundColor(if (active) 0xffc5dfd2.toInt() else android.graphics.Color.TRANSPARENT)
+                setOnClickListener { selectTab(tab) }
+            }
+            strip.addView(label)
+            if (active) {
+                label.post { findViewById<android.widget.HorizontalScrollView>(R.id.tab_scroll).scrollTo(label.left, 0) }
+                if (tabs.size > 1) strip.addView(Button(this).apply {
+                    text = "×"
+                    contentDescription = "Close tab"
+                    minWidth = 0
+                    minimumWidth = 0
+                    setOnClickListener {
+                        tabs.remove(tab)
+                        selectTab(tabs[index.coerceAtMost(tabs.lastIndex)])
+                        (tab.parent as android.view.ViewGroup).removeView(tab)
+                        tab.destroy()
+                    }
+                })
+            }
+        }
+    }
+
     private fun configureWebView() {
         val settings = webView.settings
         settings.javaScriptEnabled = true
@@ -305,17 +359,22 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                if (view !== webView) return
                 updateNavigationUi(url)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (view !== webView) return
                 updateNavigationUi(url)
                 progressBar.visibility = View.GONE
             }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onReceivedTitle(view: WebView?, title: String?) { renderTabs() }
+
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                if (view !== webView) return
                 if (newProgress in 1..99) {
                     progressBar.visibility = View.VISIBLE
                     progressBar.progress = newProgress
@@ -426,7 +485,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        webView.destroy()
+        tabs.forEach { tab -> (tab.parent as? android.view.ViewGroup)?.removeView(tab); tab.destroy() }
         super.onDestroy()
     }
 }

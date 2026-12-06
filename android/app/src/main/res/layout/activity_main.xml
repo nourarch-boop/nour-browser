@@ -84,6 +84,15 @@
                 android:textSize="19sp" />
         </LinearLayout>
 
+        <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:background="#EFF5F1">
+            <HorizontalScrollView android:id="@+id/tab_scroll" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent">
+                <LinearLayout android:id="@+id/tab_list" android:layout_width="wrap_content" android:layout_height="match_parent" />
+            </HorizontalScrollView>
+            <Button android:id="@+id/new_tab" android:layout_width="48dp" android:layout_height="match_parent"
+                android:text="+" android:textSize="26sp" android:textColor="#153A33" android:padding="0dp"
+                android:background="@android:color/transparent" android:contentDescription="New tab" />
+        </LinearLayout>
+
         <ProgressBar
             android:id="@+id/progress_bar"
             style="?android:attr/progressBarStyleHorizontal"
