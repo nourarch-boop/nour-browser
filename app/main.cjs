@@ -451,6 +451,10 @@ async function showPageContextMenu(contents, params) {
   const theme = await home.webContents.executeJavaScript('desktopThemeMenu()');
   if (!canShowContextMenu(contents)) return;
   const items = [];
+  const link = webAddress(params.linkURL);
+  if (link) {
+    items.push({label:'Open Link in New Tab',click:() => newTab(link)},{type:'separator'});
+  }
   const selected = Boolean(params.selectionText?.trim());
   const edit = params.editFlags || {};
   if (params.isEditable) items.push({label:'Cut',enabled:Boolean(edit.canCut),click:() => contents.cut()});
