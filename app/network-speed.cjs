@@ -60,7 +60,8 @@ function watchWindowsNetworkSpeed(onSpeed) {
           $adapter = if ($route) { Get-NetAdapter -Name $route.InterfaceAlias }
         }
         if ($adapter) {
-          $sample = Get-NetAdapterStatistics -InputObject $adapter
+          # Windows PowerShell's Get-NetAdapterStatistics has no -InputObject; select the adapter by name.
+          $sample = Get-NetAdapterStatistics -Name $adapter.Name
           [Console]::WriteLine(('{0}|{1}|{2}' -f $adapter.InterfaceIndex,$sample.ReceivedBytes,$sample.SentBytes))
         } else { [Console]::WriteLine('unavailable') }
       } catch { $adapter = $null; [Console]::WriteLine('unavailable') }
