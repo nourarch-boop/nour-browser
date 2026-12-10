@@ -14,6 +14,20 @@ const smokeTest = process.argv.includes('--smoke-test');
 const testWindowMode = process.argv.includes('--test-window-mode');
 let browserFullscreen = false;
 if (smokeTest) app.setPath('userData', require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'nour-smoke-')));
+// One Nour Browser per profile folder: a second copy on the same folder fights the first
+// over its cookies and Home data (favorites seem to vanish or don't save). Opening it again
+// brings the open window forward instead.
+const secondCopy = !smokeTest && !app.requestSingleInstanceLock();
+if (secondCopy) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!window || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  });
+}
 const appIcon = path.join(__dirname,'nour-browser.png');
 const homePage = path.join(__dirname, 'home.html');
 const vaultPage = path.join(__dirname,'vault.html');
@@ -134,7 +148,44 @@ async function publishState() {
     forward:tab.atHome ? Boolean(tab.view) : Boolean(navigation?.canGoForward())
   });
 }
+// "Press Esc to exit full screen", drawn by the browser above the page when a page takes
+// the whole screen, so a page can't hide it or pass off a fake browser bar as real.
+const fullscreenHintPage = 'data:text/html;charset=utf-8,' + encodeURIComponent(
+  '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">'
+  + '<style>html,body{margin:0;height:100%;background:transparent;display:grid;place-items:center;'
+  + 'font:600 14px system-ui,sans-serif;user-select:none}div{padding:10px 18px;border-radius:999px;'
+  + 'background:rgba(18,22,30,.88);color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.35)}</style>'
+  + '<div>Press Esc to exit full screen</div>');
+let fullscreenHint;
+let fullscreenHintTimer;
+function placeFullscreenHint() {
+  if (!fullscreenHint?.getVisible() || !window || window.isDestroyed()) return;
+  const {width} = window.getContentBounds();
+  const hintWidth = Math.min(320,width);
+  fullscreenHint.setBounds({x:Math.round((width-hintWidth)/2),y:24,width:hintWidth,height:48});
+}
+function showFullscreenHint() {
+  if (!window || window.isDestroyed()) return;
+  if (!fullscreenHint) {
+    fullscreenHint = new WebContentsView({webPreferences:{...preferences}});
+    fullscreenHint.setBackgroundColor('#00000000');
+    fullscreenHint.webContents.on('will-navigate',event => event.preventDefault());
+    fullscreenHint.webContents.setWindowOpenHandler(() => ({action:'deny'}));
+    fullscreenHint.webContents.loadURL(fullscreenHintPage).catch(() => {});
+  }
+  window.contentView.addChildView(fullscreenHint);
+  fullscreenHint.setVisible(true);
+  placeFullscreenHint();
+  clearTimeout(fullscreenHintTimer);
+  fullscreenHintTimer = setTimeout(hideFullscreenHint,3500);
+}
+function hideFullscreenHint() {
+  clearTimeout(fullscreenHintTimer);
+  if (fullscreenHint && !fullscreenHint.webContents.isDestroyed()) fullscreenHint.setVisible(false);
+}
 function setWindowFullscreen(videoFullscreen = false) {
+  if (videoFullscreen) showFullscreenHint();
+  else hideFullscreenHint();
   if (!smokeTest || testWindowMode) window.setFullScreen(browserFullscreen || videoFullscreen);
 }
 function toggleBrowserFullscreen() {
@@ -152,6 +203,7 @@ function toggleBrowserFullscreen() {
 function layout() {
   if (!attachedView) return;
   const {width, height} = window.getContentBounds();
+  placeFullscreenHint();
   const top = activeTab?.videoFullscreen && !activeTab.atHome ? 0 : 86;
   const bottom = top === 0 ? 0 : 32;
   attachedView.setBounds({x:0,y:top,width,height:Math.max(0,height-top-bottom)});
@@ -503,6 +555,13 @@ function createWebView(tab) {
       frame.executeJavaScript(mainFrame ? videoQuality : videoQuality + '\n' + frameFullscreen).catch(() => {});
     }
   });
+  // Esc always leaves a page's full screen: caught here, before the page or one of its
+  // frames (where the page's own Esc handling doesn't reach) can see or swallow it.
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'Escape' || tab !== activeTab || !tab.videoFullscreen) return;
+    event.preventDefault();
+    toggleBrowserFullscreen();
+  });
   contents.on('enter-html-full-screen', () => {
     if (tab === activeTab && !tab.atHome) {
       tab.videoFullscreen = true;
@@ -624,6 +683,8 @@ function createWindow() {
     for (const entry of youtubeResolutions.values()) entry.controller?.abort();
     home.webContents.close();
     downloadsView.webContents.close();
+    clearTimeout(fullscreenHintTimer);
+    fullscreenHint?.webContents.close();
     for (const tab of tabs) tab.view?.webContents.close();
   });
   homeReady = home.webContents.loadFile(homePage);
@@ -860,13 +921,18 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
       let targetProfile = typeof data === 'string' ? data : '';
       let snapshot = targetProfile ? await drive.restore(targetProfile, true) : null;
       let envelope = targetProfile ? await drive.restoreVault(targetProfile) : null;
-      if (!snapshot && !envelope) {
+      // The newest backup of any profile is only a starting point when no profile was
+      // chosen. A named profile without a backup of its own starts fresh: taking another
+      // profile's backup would mix favorites, and its password vault (sealed to that other
+      // profile's name) could never be opened under this one.
+      if (!targetProfile) {
         snapshot = await drive.restoreLatest();
         if (snapshot?.profile) {
-          if (!targetProfile) targetProfile = snapshot.profile;
+          targetProfile = snapshot.profile;
           envelope = await drive.restoreVault(snapshot.profile);
         }
       }
+      if (snapshot && snapshot.profile !== targetProfile) snapshot = null;
       if (envelope && !isEnvelope(envelope)) throw new Error('The cloud password vault is invalid.');
       let vaultState = 'none';
       if (targetProfile) {
@@ -893,8 +959,9 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
       const envelope = await store.read(data.profile);
       if (envelope && !(await store.readPending(data.profile))) await drive.backupVault(data.profile,envelope);
     } else if (action === 'restore' && typeof data === 'string') {
-      const snapshot = await drive.restore(data,true);
+      let snapshot = await drive.restore(data,true);
       const envelope = await drive.restoreVault(data);
+      if (snapshot && snapshot.profile !== data) snapshot = null;
       if (!snapshot && !envelope) throw new Error('No Google Drive backup was found for this profile name.');
       if (envelope && !isEnvelope(envelope)) throw new Error('The cloud password vault is invalid.');
       let vaultState = 'none';
@@ -911,13 +978,9 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
         }
       }
       return {ok:true,snapshot,vaultState};
-    } else if (action === 'vault-restore' && typeof data?.profile === 'string' && isEnvelope(data.envelope)
-        && data.profile === await selectedProfile()) {
-      if (vaultPrompt || openingVault) throw new Error('Close the password vault before restoring it.');
-      const localEnvelope = await store.read(data.profile);
-      if (!localEnvelope) await store.write(data.profile,data.envelope);
-      else if (JSON.stringify(localEnvelope) !== JSON.stringify(data.envelope)) await store.writePending(data.profile,data.envelope);
     }
+    // (no 'vault-restore': the Home page never used it, and it let the page replace the
+    // profile's saved-password vault with any file it passed in)
     else return {ok:false, message:'Invalid Google Drive operation.'};
     return {ok:true};
   } catch (error) {
@@ -975,6 +1038,7 @@ ipcMain.on('browser:action', (event, action, value) => {
 });
 
 app.whenReady().then(async () => {
+  if (secondCopy) return;
   if (!smokeTest && typeof app.configureHostResolver === 'function') {
     app.configureHostResolver({
       enableBuiltInResolver: true,
@@ -989,15 +1053,18 @@ app.whenReady().then(async () => {
   },{testDirectory:smokeTest ? path.join(app.getPath('userData'),'test-downloads') : undefined});
   webSession.on('will-download',downloads.start);
   session.defaultSession.on('will-download',downloads.start);
-  const chromeUserAgent = webSession.getUserAgent()
-    .replace(/\s*(?:Nour Browser|nour-browser|Electron)\/[^\s]+/gi, '');
-  webSession.setUserAgent(chromeUserAgent);
+  // Honest identity: Electron's own user agent ("... NourBrowser/0.27.3 Chrome/x Electron/x
+  // Safari/537.36") is kept as it is. Removing "Electron/x" made sites like Cloudflare see a
+  // browser claiming to be Chrome that doesn't behave like Chrome, which they treat as a bot.
+  const honestUserAgent = webSession.getUserAgent();
+  if (process.argv.includes('--print-user-agent')) console.log('User agent: ' + honestUserAgent);
   const allowedWebPermissions = new Set([
     'storage-access',
     'top-level-storage-access',
     'persistent-storage',
     'clipboard-sanitized-write',
-    'clipboard-read',
+    // not 'clipboard-read': it let any site read the clipboard (copied passwords too)
+    // without asking. Ctrl+V and the Paste menu still paste, as they are your own action.
     'fullscreen',
     'mediaKeySystem'
   ]);
@@ -1198,16 +1265,21 @@ app.whenReady().then(async () => {
   assert.equal(addressOf(activeTab),'');
   const savedIcon = await home.webContents.executeJavaScript(`(async () => {
     const edit = [...document.querySelectorAll('.edit-favorite-icon')].find(
-      button => button.getAttribute('aria-label') === 'Edit icon for Bookmark test'
+      button => button.getAttribute('aria-label') === 'Edit Bookmark test'
     );
     const card = edit.closest('.favorite-card');
     const link = card.querySelector('.favorite-link');
     const icon = link.querySelector('.favorite-icon');
+    // each step answers with what went wrong, so a failure says where it broke
     if (getComputedStyle(icon).width !== '112px' || getComputedStyle(icon).height !== '112px'
-        || link.lastElementChild.textContent !== 'Bookmark test' || link.querySelector('small')) return false;
+        || link.lastElementChild.textContent !== 'Bookmark test' || link.querySelector('small'))
+      return 'favorite card: icon ' + getComputedStyle(icon).width + ' x ' + getComputedStyle(icon).height
+        + ', label "' + link.lastElementChild.textContent + '", small: ' + Boolean(link.querySelector('small'));
     edit.click();
     const dialog = document.querySelector('#favorite-icon-dialog');
-    if (!dialog.open || document.activeElement.id !== 'icon-paste') return false;
+    // the dialog edits the name as well as the icon now, so the name field takes focus first
+    if (!dialog.open || document.activeElement.id !== 'icon-edit-name')
+      return 'icon dialog open: ' + dialog.open + ', focus on: ' + document.activeElement.id;
     const canvas = document.createElement('canvas');
     canvas.width = 200;
     canvas.height = 80;
@@ -1229,7 +1301,8 @@ app.whenReady().then(async () => {
       setTimeout(() => {observer.disconnect();resolve();},3000);
     });
     const toggle = document.querySelector('#trim-icon-background');
-    if (!toggle.checked || toggle.disabled) return false;
+    if (!toggle.checked || toggle.disabled)
+      return 'trim switch checked: ' + toggle.checked + ', disabled: ' + toggle.disabled + ', status: ' + preview.textContent;
     async function pixelAt(data,x,y) {
       const bitmap = await createImageBitmap(await (await fetch(data)).blob());
       const sample = document.createElement('canvas');
@@ -1240,14 +1313,18 @@ app.whenReady().then(async () => {
       return [...context.getImageData(x,y,1,1).data];
     }
     const trimmed = iconEdit.draft;
-    if ((await pixelAt(trimmed,12,80))[0] !== 18 || (await pixelAt(trimmed,0,80))[3] !== 0
-        || (await pixelAt(trimmed,80,80)).some(value => value !== 255)) return false;
+    const samples = [await pixelAt(trimmed,12,80),await pixelAt(trimmed,0,80),await pixelAt(trimmed,80,80)];
+    if (samples[0][0] !== 18 || samples[1][3] !== 0 || samples[2].some(value => value !== 255))
+      return 'trimmed icon pixels (12,80) (0,80) (80,80): ' + JSON.stringify(samples);
     toggle.click();
-    if ((await pixelAt(iconEdit.draft,12,80)).some(value => value !== 255)) return false;
+    const untrimmed = await pixelAt(iconEdit.draft,12,80);
+    if (untrimmed.some(value => value !== 255)) return 'untrimmed icon pixel (12,80): ' + JSON.stringify(untrimmed);
     toggle.click();
     document.querySelector('#save-favorite-icon').click();
     const saved = read(profileKey('fieldnote-favorites'),[]).find(item => item.name === 'Bookmark test');
-    return !dialog.open && isCustomIcon(saved?.customIcon);
+    return !dialog.open && isCustomIcon(saved?.customIcon)
+      || 'after Save: dialog open: ' + dialog.open + ', saved icon: ' + String(saved?.customIcon).slice(0,40)
+        + ', status: ' + document.querySelector('#icon-edit-status').textContent;
   })()`);
   assert.equal(savedIcon,true);
   const tabCount = await window.webContents.executeJavaScript(`new Promise(resolve => {
@@ -1437,6 +1514,29 @@ app.whenReady().then(async () => {
     prompt.close();
     console.log('Vault dialog, encrypted storage, wrong-passphrase rejection, and profile isolation passed.');
   }
+  // Home must still come up when its saved data is damaged (half-written, or edited by hand):
+  // the good entries are kept, and the rest falls back to the defaults.
+  await home.webContents.executeJavaScript(`(() => {
+    localStorage.setItem('nour-browser-profiles','{"not":"a list"}');
+    localStorage.setItem('fieldnote-theme','{"palette":"pine","font":"no-such-font","heading":7,"size":"huge","colors":null}');
+    localStorage.setItem('fieldnote-favorites','[null,5,"text",{"name":"Kept","url":"https://example.test/"},'
+      + '{"name":"Bad address","url":"not an address"},{"name":2}]');
+    localStorage.setItem('fieldnote-folders','"not a list"');
+    localStorage.setItem('fieldnote-grid','"not a grid"');
+    localStorage.setItem('nour-browser-history','[{"at":"soon","url":5},null,'
+      + JSON.stringify({at:Date.now(),url:'https://example.test/',label:'Kept'}) + ']');
+    return true;
+  })()`);
+  const homeReloaded = new Promise(resolve => home.webContents.once('did-finish-load',resolve));
+  home.webContents.reload();
+  await homeReloaded;
+  const damagedHome = await home.webContents.executeJavaScript(`({
+    names:[...document.querySelectorAll('.favorite-card .favorite-link')].map(link => link.lastElementChild.textContent),
+    font:appearance.font, size:appearance.size, favorite:desktopIsFavorite('https://example.test/'),
+    history:recentHistory().length
+  })`);
+  assert.deepEqual(damagedHome,{names:['Kept'],font:'system',size:16,favorite:true,history:1});
+  console.log('Home came up with damaged saved data, keeping the good entries.');
   server.close();
   if (process.argv.includes('--test-close-window')) {
     window.once('closed',() => console.log('The Quit button closed the browser window.'));

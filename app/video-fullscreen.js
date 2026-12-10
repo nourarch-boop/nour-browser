@@ -1,6 +1,17 @@
 function installVideoFullscreen(setDesktopFullscreen) {
   let expanded;
-  const controls = 'button,[role="button"],[role="slider"],a,input,select,textarea,[contenteditable]';
+  // nour-player-download: Nour's own Download button on YouTube (its closed shadow root
+  // hides the inner <button> from composedPath, so the host element stands for it)
+  const controls = 'button,[role="button"],[role="slider"],a,input,select,textarea,[contenteditable],nour-player-download';
+
+  function showsPicture(video) {
+    const box = video.getBoundingClientRect();
+    const style = getComputedStyle(video);
+    const visible = typeof video.checkVisibility === 'function'
+      ? video.checkVisibility({opacityProperty:true, visibilityProperty:true})
+      : style.visibility !== 'hidden';
+    return visible && box.width >= 160 && box.height >= 90 && Number(style.opacity) >= 0.5;
+  }
 
   function leaveVideo() {
     if (!expanded) return;
@@ -47,6 +58,9 @@ function installVideoFullscreen(setDesktopFullscreen) {
       leaveVideo();
       return;
     }
+    // only a video you can see: a hidden or tiny one could otherwise be used by a page to
+    // take the whole screen and draw a fake browser over it
+    if (!showsPicture(video)) return;
     const before = document.fullscreenElement;
     if (setDesktopFullscreen && !before) {
       setTimeout(() => {

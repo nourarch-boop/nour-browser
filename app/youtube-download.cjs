@@ -65,6 +65,15 @@ function dateDirectory(documents, date = new Date()) {
   return path.join(documents,'MYVIDEOS',date.getFullYear() + '.' + two(date.getMonth()+1) + '.' + two(date.getDate()) + ' VIDEOS');
 }
 
+// FFmpeg joins YouTube's separate picture and sound streams. yt-dlp finds it beside itself
+// (tools\ffmpeg.exe, passed with --ffmpeg-location below) or on PATH.
+function canMerge(executable) {
+  const name = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  if (existsSync(path.join(path.dirname(executable),name))) return true;
+  return (process.env.PATH || '').split(path.delimiter)
+    .some(dir => dir.trim() && existsSync(path.join(dir.trim().replace(/^"|"$/g,''),name)));
+}
+
 function run(executable, args, {signal, onLine, timeout, allowPlaylist = false} = {}) {
   return new Promise((resolve,reject) => {
     const timer = timeout ? AbortSignal.timeout(timeout) : undefined;
@@ -122,9 +131,23 @@ async function inspectVideo(executable,url,{signal} = {}) {
   const info = JSON.parse(await run(executable,['--dump-single-json','--skip-download','--',url],{timeout:45_000,signal}));
   if (info.is_live) throw new Error('Choose a recorded video. This downloader does not record live streams.');
   const formats = (info.formats || []).filter(f => !f.has_drm && f.vcodec && f.vcodec !== 'none' && Number.isInteger(f.height));
-  const heights = [...new Set(formats.map(format => format.height))].sort((a,b) => b-a);
-  if (!heights.length) throw new Error('YouTube did not offer a downloadable video format.');
-  return {title:info.title || 'YouTube video',heights};
+  if (!formats.length) throw new Error('YouTube did not offer a downloadable video format.');
+  return {title:info.title || 'YouTube video',...downloadableHeights(formats,canMerge(executable))};
+}
+
+// The resolutions that can really be saved: without FFmpeg only the files that already
+// hold picture and sound together (usually just 360p), with a note on what FFmpeg adds.
+function downloadableHeights(formats,merge) {
+  const usable = merge ? formats : formats.filter(f => f.acodec && f.acodec !== 'none');
+  const heights = [...new Set(usable.map(format => format.height))].sort((a,b) => b-a);
+  const best = Math.max(...formats.map(format => format.height));
+  if (!heights.length) {
+    throw new Error('This video needs FFmpeg to download: put ffmpeg.exe in the tools folder beside yt-dlp.exe.');
+  }
+  const note = !merge && best > heights[0]
+    ? 'Up to ' + best + 'p is available with FFmpeg (ffmpeg.exe in the tools folder beside yt-dlp.exe).'
+    : '';
+  return {heights,note};
 }
 
 async function listPlaylistVideos(executable, url, {maxItems = 20, signal} = {}) {
@@ -155,9 +178,13 @@ async function saveVideo(executable,url,height,directory,{signal,onProgress,allo
   await mkdir(directory,{recursive:true});
   if (signal.aborted) throw signal.reason;
   let savedPath;
-  const formatSelector = allowLowerHeight
-    ? `bv[height<=${height}]+ba/b[height<=${height}]/bv+ba/b`
-    : `bv[height=${height}]+ba/b[height=${height}]`;
+  // without FFmpeg yt-dlp stops with an error on any picture+sound pair, so only a single
+  // ready-made file ("b") is asked for
+  const formatSelector = !canMerge(executable)
+    ? (allowLowerHeight ? `b[height<=${height}]/b` : `b[height=${height}]`)
+    : allowLowerHeight
+      ? `bv[height<=${height}]+ba/b[height<=${height}]/bv+ba/b`
+      : `bv[height=${height}]+ba/b[height=${height}]`;
   await run(executable,[
     '--newline','--progress','--no-overwrites','--no-mtime','--windows-filenames',
     '--progress-template','download:nour-progress:%(progress.downloaded_bytes)s:%(progress.total_bytes,progress.total_bytes_estimate)s',
@@ -177,4 +204,4 @@ async function saveVideo(executable,url,height,directory,{signal,onProgress,allo
   return {path:savedPath,total:file.size};
 }
 
-module.exports = {videoAddress,playlistAddress,videoIdFromAddress,existingVideoIds,dateDirectory,inspectVideo,listPlaylistVideos,saveVideo};
+module.exports = {videoAddress,playlistAddress,videoIdFromAddress,existingVideoIds,dateDirectory,inspectVideo,listPlaylistVideos,saveVideo,downloadableHeights,canMerge};

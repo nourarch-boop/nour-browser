@@ -1,7 +1,6 @@
 const {contextBridge, ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('profileCloud', {
   openVault: () => ipcRenderer.invoke('profile-cloud','vault-open'),
-  restoreVault: (profile,envelope) => ipcRenderer.invoke('profile-cloud','vault-restore',{profile,envelope}),
   configStatus: () => ipcRenderer.invoke('profile-cloud', 'config-status'),
   selectConfig: () => ipcRenderer.invoke('profile-cloud', 'select-config'),
   connect: profile => ipcRenderer.invoke('profile-cloud', 'connect', profile),

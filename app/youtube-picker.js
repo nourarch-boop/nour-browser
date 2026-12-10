@@ -87,7 +87,7 @@
     }
     document.querySelector('#resolution-picker').hidden = false;
     if (result.hasPlaylist) playlistOption.hidden = false;
-    status.textContent = '';
+    status.textContent = result.note || '';
     save.disabled = false;
     if (auto.checked) {
       let remaining = 4;
