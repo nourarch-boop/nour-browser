@@ -318,12 +318,16 @@ section{padding-top:28px}
 #items{--fav-cols:5;--fav-rows:3;--fav-icon:112px;--fav-icon-font:56px;--fav-row-h:168px;display:grid;grid-template-columns:repeat(var(--fav-cols),minmax(0,1fr));grid-auto-rows:var(--fav-row-h);gap:12px;padding:4px 2px;list-style:none;max-height:calc(var(--fav-rows) * var(--fav-row-h) + (var(--fav-rows) - 1) * 12px + 8px);overflow-y:auto;scrollbar-width:thin}
 li{position:relative;display:grid;min-height:0;padding:8px;background:var(--soft);border:1px solid var(--line);border-radius:12px;min-width:0}
 li a{color:inherit;text-decoration:none;font-weight:650;overflow-wrap:anywhere}
-.favorite-card{min-height:0;background:transparent;border:0;user-select:none;touch-action:none}
+.favorite-card{min-height:0;background:transparent;border:0;user-select:none}
 .favorite-card .favorite-link{cursor:grab}
+.favorite-drag-handle{display:none;position:absolute;bottom:0;right:0;width:36px;height:32px;place-items:center;touch-action:none;cursor:grab}
+@media (any-pointer:coarse){
+  .favorite-drag-handle{display:grid}
+}
 .favorite-card.dragging{opacity:.22}
 .favorite-card.dragging .favorite-icon{transform:none;box-shadow:none}
 .drag-ghost{position:fixed;z-index:1000;pointer-events:none;margin:0;list-style:none;opacity:.94;transform:scale(1.06);filter:drop-shadow(0 14px 26px rgba(0,0,0,.22))}
-.drag-ghost .remove-favorite,.drag-ghost .edit-favorite-icon{display:none}
+.drag-ghost :is(.remove-favorite,.edit-favorite-icon,.favorite-drag-handle){display:none}
 body.reordering,body.reordering *{cursor:grabbing!important;user-select:none!important}
 .favorite-link,.tile-button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;min-width:0;width:100%}
 .group-name{font-family:var(--group-font,Outfit,system-ui,sans-serif);font-weight:var(--group-weight,400);letter-spacing:var(--group-tracking,.025em)}
@@ -494,6 +498,31 @@ li button{padding:4px 9px}
 <div class="appearance-footer"><button id="cancel-appearance">Cancel</button><button id="save-appearance" class="primary">Save appearance</button></div>
 </dialog>
 <script>
+if (!window.profileCloud && window._androidCloud) {
+  const pendingCloudCalls = new Map();
+  let nextCloudCallId = 1;
+  window.__androidCloudResolve = (id, json) => {
+    const resolve = pendingCloudCalls.get(id);
+    if (!resolve) return;
+    pendingCloudCalls.delete(id);
+    try { resolve(JSON.parse(json)); } catch { resolve({ok:false, message:'Invalid response from Android Google Drive bridge.'}); }
+  };
+  const invokeAndroidCloud = (action, payload) => new Promise(resolve => {
+    const id = nextCloudCallId++;
+    pendingCloudCalls.set(id, resolve);
+    window._androidCloud.call(id, action, payload === undefined ? '' : JSON.stringify(payload));
+  });
+  window.profileCloud = {
+    openVault: () => Promise.resolve({ok:false, message:'Password vault is available on desktop.'}),
+    restoreVault: () => Promise.resolve({ok:true}),
+    configStatus: () => invokeAndroidCloud('config-status'),
+    selectConfig: () => invokeAndroidCloud('select-config'),
+    connect: profile => invokeAndroidCloud('connect', profile),
+    sync: snapshot => invokeAndroidCloud('sync', snapshot),
+    backup: snapshot => invokeAndroidCloud('backup', snapshot),
+    restore: profile => invokeAndroidCloud('restore', profile)
+  };
+}
 const theme = document.querySelector('#theme');
 const search = document.querySelector('#search');
 const query = document.querySelector('#query');
@@ -568,6 +597,16 @@ const colorRoles = {
   muted:'Placeholder text'
 };
 const presets = {
+  horizon:['Horizon','#16283d','#f5f8fc','#e5effa','#16283d','#1e92ff','#ffffff','#b8dcfe','#ef8a6c','#5c6d82'],
+  sorbet:['Sorbet','#3a1c2e','#fdf6f8','#f6e6ee','#3a1c2e','#ea587f','#ffffff','#e6bfd0','#957ef3','#7c586b'],
+  aurora:['Aurora','#22183d','#f6fbf9','#e8f5ef','#22183d','#8558d7','#ffffff','#c9bce8','#59d07f','#5b5275'],
+  blossom:['Blossom','#3f2233','#fffaf6','#fdeee6','#3f2233','#d87398','#ffffff','#f2cfc5','#d898ca','#825e6d'],
+  opal:['Opal','#252041','#f8f7fd','#eceaf9','#252041','#8c7ae6','#ffffff','#d3ccf2','#f6b26b','#656084'],
+  synthwave:['Synthwave','#f6f2ff','#1a1430','#271f47','#f6f2ff','#ff3ea8','#1a1430','#5b468c','#df0fff','#b9a8e6'],
+  afterglow:['Afterglow','#13294d','#f4f7fc','#e4ecf9','#13294d','#1653b8','#ffffff','#b5c6e8','#e26c29','#4f648a'],
+  ember:['Ember','#2b1d3d','#fdf7f2','#f7e8dc','#2b1d3d','#d64406','#ffffff','#e7b99b','#34317b','#7a5850'],
+  supernova:['Supernova','#f5f3ff','#000b21','#101d3b','#f5f3ff','#f90021','#ffffff','#2d3f6b','#8381ff','#b7b4d9'],
+  riviera:['Riviera','#0c164f','#fffdf7','#eef5ff','#0c164f','#0008ed','#ffffff','#b8d4ff','#00b8c4','#4e5b8c'],
   pine:['Pine & Paper','#153a33','#f6f2e9','#e1e9da','#153a33','#153a33','#f6f2e9','#bac5b4','#427665','#596962'],
   blue:['Navy & Mist','#17355a','#f3f7fd','#e2ecfa','#17355a','#17355a','#f3f7fd','#b6c8df','#4877a6','#53657c'],
   latte:['Catppuccin Latte','#4c4f69','#eff1f5','#e6e9ef','#4c4f69','#4c4f69','#eff1f5','#bcc0cc','#1e66f5','#6c6f85'],
@@ -576,6 +615,20 @@ const presets = {
   dawn:['Rosé Pine Dawn','#575279','#faf4ed','#fffaf3','#575279','#907aa9','#faf4ed','#dfdad9','#907aa9','#797593'],
   dracula:['Dracula','#f8f8f2','#282a36','#343746','#f8f8f2','#bd93f9','#282a36','#6272a4','#bd93f9','#bdc3db']
 };
+const presetHalos = {
+  horizon:['#ef8a6c','#1e92ff','#b8dcfe','#d9d9d9','#163a6b'],
+  sorbet:['#ea587f','#f6b86f','#957ef3','#cf7c95','#4b244a'],
+  aurora:['#8558d7','#59d07f','#eb84f8','#a5fad6','#24194d'],
+  blossom:['#ff9b9a','#fef597','#d898ca','#ffdecc','#6b3c58'],
+  opal:['#b88deb','#f6c46b','#8cb2f8','#ff9b9a','#3a2e66'],
+  synthwave:['#df0fff','#ff3ea8','#9a9aff','#ebf88c','#1a1430'],
+  afterglow:['#e26c29','#1653b8','#7289c6','#4a70c1','#0e2759'],
+  ember:['#d64406','#fd9950','#34317b','#e79a6b','#24184a'],
+  supernova:['#f90021','#8381ff','#ffca7c','#000b21','#000b21'],
+  riviera:['#0008ed','#3efff9','#fbff81','#fff2df','#001a8a']
+};
+const haloPalettes = Object.values(presetHalos);
+let haloReady = false;
 const folderStyles = {layered:'Layered paper', outline:'Fine outline', label:'Color label', classic:'Classic folder'};
 const fonts = {
   system:['System Sans','system-ui,sans-serif'],
@@ -651,6 +704,7 @@ function applyAppearance(settings) {
   paintAppearance(document.documentElement, settings);
   theme.value = settings.palette;
   window.webTypography?.set(settings.websiteFont || 'default',settings.websiteWeight || 'default',settings.colors);
+  if (haloReady) syncHaloToPreset();
 }
 function saveAppearance(settings) {
   if (!write(profileKey('fieldnote-theme'), settings)) return false;
@@ -786,6 +840,8 @@ function enableFavoriteDrag(row, favorite) {
   row.addEventListener('dragstart', event => event.preventDefault());
   row.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.target.closest('button')) return;
+    if (event.pointerType === 'touch' && !event.target.closest('.favorite-drag-handle')) return;
+    const pointerId = event.pointerId;
     const startX = event.clientX;
     const startY = event.clientY;
     let active = false;
@@ -794,6 +850,7 @@ function enableFavoriteDrag(row, favorite) {
     let offsetY = 0;
 
     function onMove(moveEvent) {
+      if (moveEvent.pointerId !== pointerId) return;
       if (!active) {
         if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 6) return;
         active = true;
@@ -821,7 +878,8 @@ function enableFavoriteDrag(row, favorite) {
       else target.before(row);
     }
 
-    function onEnd() {
+    function onEnd(endEvent) {
+      if (endEvent.pointerId !== pointerId) return;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onEnd);
       window.removeEventListener('pointercancel', onEnd);
@@ -891,7 +949,11 @@ function render() {
       add.focus();
       status.textContent = saved ? 'Removed ' + name + '.' : 'Removed for this session.';
     });
-    row.append(link, editIcon, remove);
+    const dragHandle = document.createElement('span');
+    dragHandle.className = 'favorite-drag-handle';
+    dragHandle.textContent = '⠿';
+    dragHandle.title = 'Drag to reorder ' + name;
+    row.append(link, editIcon, remove, dragHandle);
     items.append(row);
   }
   if (!activeFolder) {
@@ -1419,36 +1481,35 @@ gridColsInput?.addEventListener('input', onGridSliderInput);
 gridRowsInput?.addEventListener('input', onGridSliderInput);
 loadGridLayout();
 
-const haloPalettes = [
-  ['#f26f55','#f4c892','#6d7698','#5d4a44','#28202c'],
-  ['#ff8a65','#ffd59a','#7e88b8','#6b535e','#2b2535'],
-  ['#e86f7c','#f5c6aa','#5c7b99','#4a5368','#1f2738'],
-  ['#f4976c','#fbe0a6','#659dbd','#4b6b78','#22303c'],
-  ['#d96b52','#e8c589','#7c809b','#5a4e52','#26222d'],
-  ['#c97b84','#f3d1b0','#5b7c8d','#4a5859','#202a2e'],
-  ['#ee7b54','#f7d288','#8f7aa8','#5b4b63','#272133'],
-  ['#e07a5f','#f2cc8f','#81b29a','#3d405b','#1f2233'],
-  ['#d46a6a','#f2b880','#6c809a','#4c5266','#212533'],
-  ['#ec8f5e','#f3b664','#6f8f72','#4b5a52','#232b28']
-];
 let lastHaloPalette = -1;
 let haloFront = 0;
+function buildHaloFromPalette(palette) {
+  const [core, glow, mist, mid, deep] = palette;
+  const rand = (min, max) => Math.round(min + Math.random() * (max - min));
+  const angle = rand(100, 260);
+  return [
+    `radial-gradient(${rand(44,64)}% ${rand(56,78)}% at ${rand(38,68)}% ${rand(34,66)}%, ${core} 0%, transparent 72%)`,
+    `radial-gradient(${rand(36,56)}% ${rand(48,70)}% at ${rand(18,52)}% ${rand(12,44)}%, ${glow} 0%, transparent 70%)`,
+    `radial-gradient(${rand(38,58)}% ${rand(52,74)}% at ${rand(66,94)}% ${rand(20,62)}%, ${mist} 0%, transparent 72%)`,
+    `radial-gradient(${rand(36,54)}% ${rand(48,68)}% at ${rand(8,36)}% ${rand(46,84)}%, ${mid} 0%, transparent 72%)`,
+    `linear-gradient(${angle}deg, ${deep} 0%, ${mid} 48%, ${mist} 100%)`
+  ].join(', ');
+}
 function createRandomHalo() {
+  const activePresetHalo = presetHalos[appearance?.palette];
+  if (activePresetHalo) return buildHaloFromPalette(activePresetHalo);
   let index = Math.floor(Math.random() * haloPalettes.length);
   if (haloPalettes.length > 1 && index === lastHaloPalette) {
     index = (index + 1 + Math.floor(Math.random() * (haloPalettes.length - 1))) % haloPalettes.length;
   }
   lastHaloPalette = index;
-  const [core, glow, mist, mid, deep] = haloPalettes[index];
-  const rand = (min, max) => Math.round(min + Math.random() * (max - min));
-  const angle = rand(110, 250);
-  return [
-    `radial-gradient(${rand(44,62)}% ${rand(56,78)}% at ${rand(42,68)}% ${rand(38,66)}%, ${core} 0%, transparent 72%)`,
-    `radial-gradient(${rand(36,54)}% ${rand(48,70)}% at ${rand(24,52)}% ${rand(14,42)}%, ${glow} 0%, transparent 70%)`,
-    `radial-gradient(${rand(38,56)}% ${rand(52,74)}% at ${rand(68,94)}% ${rand(22,60)}%, ${mist} 0%, transparent 72%)`,
-    `radial-gradient(${rand(36,54)}% ${rand(48,68)}% at ${rand(8,34)}% ${rand(48,84)}%, ${mid} 0%, transparent 72%)`,
-    `linear-gradient(${angle}deg, ${deep} 0%, ${mid} 48%, ${mist} 100%)`
-  ].join(', ');
+  return buildHaloFromPalette(haloPalettes[index]);
+}
+function syncHaloToPreset() {
+  if (!haloReady) return;
+  const next = createRandomHalo();
+  if (typeof homeSearchTab !== 'undefined' && homeSearchTab !== undefined) homeTabHalos.set(homeSearchTab, next);
+  applyHeroHalo(next);
 }
 function applyHeroHalo(background, immediate = false) {
   if (!heroHaloA || !heroHaloB) return;
@@ -1466,6 +1527,7 @@ function applyHeroHalo(background, immediate = false) {
   outgoing.classList.remove('is-visible');
   haloFront = haloFront === 0 ? 1 : 0;
 }
+haloReady = true;
 applyHeroHalo(createRandomHalo(), true);
 setInterval(() => {
   const next = createRandomHalo();

@@ -451,6 +451,10 @@ async function showPageContextMenu(contents, params) {
   const theme = await home.webContents.executeJavaScript('desktopThemeMenu()');
   if (!canShowContextMenu(contents)) return;
   const items = [];
+  const link = webAddress(params.linkURL);
+  if (link) {
+    items.push({label:'Open Link in New Tab',click:() => newTab(link)},{type:'separator'});
+  }
   const selected = Boolean(params.selectionText?.trim());
   const edit = params.editFlags || {};
   if (params.isEditable) items.push({label:'Cut',enabled:Boolean(edit.canCut),click:() => contents.cut()});
@@ -971,6 +975,13 @@ ipcMain.on('browser:action', (event, action, value) => {
 });
 
 app.whenReady().then(async () => {
+  if (!smokeTest && typeof app.configureHostResolver === 'function') {
+    app.configureHostResolver({
+      enableBuiltInResolver: true,
+      secureDnsMode: 'automatic',
+      secureDnsServers: ['https://cloudflare-dns.com/dns-query', 'https://dns.google/dns-query']
+    });
+  }
   const webSession = session.fromPartition('persist:nour-web');
   downloads = downloadManager(data => {
     downloadsState = data;
