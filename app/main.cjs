@@ -1,7 +1,9 @@
-const {app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, session} = require('electron');
+const {app, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, session} = require('electron');
 const path = require('node:path');
 const drive = require('./drive.cjs');
-const {vaultStore,isEnvelope,encrypt,decrypt} = require('./vault.cjs');
+// vault.cjs: only to move passwords saved the old way (behind a passphrase) to the new store
+const {vaultStore,decrypt} = require('./vault.cjs');
+const {passwordStore,passwordOrigin} = require('./passwords.cjs');
 const {watchNetworkSpeed} = require('./network-speed.cjs');
 const {downloadManager} = require('./downloads.cjs');
 const youtube = require('./youtube-download.cjs');
@@ -30,7 +32,8 @@ if (secondCopy) {
 }
 const appIcon = path.join(__dirname,'nour-browser.png');
 const homePage = path.join(__dirname, 'home.html');
-const vaultPage = path.join(__dirname,'vault.html');
+const passwordsPage = path.join(__dirname,'passwords.html');
+const passwordsPreload = path.join(__dirname,'passwords-preload.cjs');
 const bundledWebsiteFonts = [...readFileSync(homePage,'utf8').matchAll(/@font-face\s*\{[^}]+\}/g)].map(match => match[0]);
 const chromePage = path.join(__dirname, 'chrome.html');
 const youtubePage = path.join(__dirname,'youtube-picker.html');
@@ -210,6 +213,7 @@ function layout() {
   if (!downloadsView) return;
   const visible = downloadsState.open && top !== 0;
   downloadsView.setVisible(visible);
+  placePasswordBubble();
   if (!visible) return;
   const cardWidth = Math.min(420,width);
   const cardHeight = Math.max(0,Math.min(440,height-top-bottom,145 + downloadsState.entries.length*72));
@@ -217,7 +221,10 @@ function layout() {
   const x = Math.max(0,Math.min(width-cardWidth,desired.x));
   const y = Math.max(top,Math.min(height-bottom-cardHeight,desired.y));
   downloadsView.setBounds({x,y,width:cardWidth,height:cardHeight});
-  if (window.contentView.children.at(-1) !== downloadsView) window.contentView.addChildView(downloadsView);
+  // above the page (a tab's page is added on top when it's switched to)
+  const children = window.contentView.children;
+  if (children.indexOf(downloadsView) < children.indexOf(attachedView)) window.contentView.addChildView(downloadsView);
+  placePasswordBubble();
 }
 function publishDownloads() {
   if (!window || window.isDestroyed()) return;
@@ -236,6 +243,8 @@ async function toggleDownloads() {
 function selectTab(tab, focus = true) {
   if (!tab) return;
   if (tab !== activeTab) hideUnpinnedDownloads();
+  // the "Save password?" card belongs to the page you signed in on
+  if (passwordBubble && (passwordBubble.tab !== tab || tab.atHome)) closePasswordBubble();
   if (activeTab && (tab !== activeTab || tab.atHome) && activeTab.videoFullscreen) {
     activeTab.videoFullscreen = false;
     activeTab.view?.webContents.send('leave-video-fullscreen');
@@ -259,11 +268,22 @@ function selectTab(tab, focus = true) {
   if (focus) next.webContents.focus();
   void publishState();
 }
+// Like Chrome and Edge: a new blank tab puts the cursor in the address bar, ready to type
+// a website or a search. Until the toolbar has loaded (at start), the request waits for it.
+let chromeReady = false;
+let addressFocusPending = false;
+function focusAddressBar() {
+  if (!window || window.isDestroyed()) return;
+  window.webContents.focus();
+  if (chromeReady) window.webContents.send('browser:focus-address');
+  else addressFocusPending = true;
+}
 function newTab(url = '') {
   const tab = {id:nextId++, atHome:true, title:'', pending:'', view:null};
   tabs.push(tab);
-  selectTab(tab);
+  selectTab(tab, Boolean(url));
   if (url) navigate(tab, url);
+  else focusAddressBar();
   return tab;
 }
 function closeTab(tab) {
@@ -521,6 +541,8 @@ async function showPageContextMenu(contents, params) {
     label:'Appearance settings…',
     click:() => {
       if (!activeTab.atHome) newTab();
+      // the settings open on Home, so the keys go there, not to the address bar
+      home.webContents.focus();
       home.webContents.executeJavaScript('openAppearance()').catch(console.error);
     }
   });
@@ -685,6 +707,7 @@ function createWindow() {
     downloadsView.webContents.close();
     clearTimeout(fullscreenHintTimer);
     fullscreenHint?.webContents.close();
+    closePasswordBubble();
     for (const tab of tabs) tab.view?.webContents.close();
   });
   homeReady = home.webContents.loadFile(homePage);
@@ -724,162 +747,247 @@ ipcMain.on('video-fullscreen', (event, enabled) => {
   layout();
 });
 
-const store = vaultStore(app.getPath('userData'));
-let vaultPrompt;
-let openingVault = false;
+// Saved passwords: offered for saving after you sign in, filled in on the sign-in page next
+// time, listed in Account → Saved passwords, and carried to Google Drive with the profile.
+const passwords = passwordStore(app.getPath('userData'));
+const oldVaults = vaultStore(app.getPath('userData'));
 const recentPrompts = new Map();
+let passwordBubble;
+let passwordManager;
 
 async function selectedProfile() {
   await homeReady;
   return home.webContents.executeJavaScript('activeProfile');
 }
+const siteName = origin => new URL(origin).host;
 
-async function showVault(profile, record) {
-  if (vaultPrompt || openingVault) return false;
-  openingVault = true;
-  try {
-    const envelope = await store.read(profile);
-    if (!record && !envelope) return false;
-    if (!window || window.isDestroyed()) return false;
-    const dialogWindow = new BrowserWindow({
-      parent:window,modal:true,show:false,width:490,height:410,
-      title:'Nour Browser · Passwords',autoHideMenuBar:true,
-      webPreferences:{...preferences,preload:path.join(__dirname,'vault-preload.cjs')}
-    });
-    const prompt = {dialogWindow,profile,envelope,record,saving:false,records:null};
-    vaultPrompt = prompt;
-    dialogWindow.webContents.on('will-navigate', event => event.preventDefault());
-    dialogWindow.webContents.setWindowOpenHandler(() => ({action:'deny'}));
-    dialogWindow.on('closed', () => {
-      if (prompt.record) recentPrompts.set(profile + '\n' + prompt.record.origin + '\n' + prompt.record.username,Date.now());
-      prompt.records = null;
-      prompt.record = null;
-      vaultPrompt = undefined;
-    });
+// Google Drive: the profile's passwords go up and come down with it (newest change wins).
+async function syncPasswords(profile, options = {}) {
+  if (!profile) return null;
+  const cloud = await drive.restorePasswords(profile,options);
+  const result = await passwords.mergeCloud(profile,cloud);
+  if (result.upload) await drive.backupPasswords(profile,result.cloud,options);
+  return result.count;
+}
+const passwordSyncTimers = new Map();
+// after a change on this PC: copy it to Drive a moment later, when Drive is connected
+function schedulePasswordSync(profile) {
+  if (!profile) return;
+  clearTimeout(passwordSyncTimers.get(profile));
+  passwordSyncTimers.set(profile,setTimeout(async () => {
+    passwordSyncTimers.delete(profile);
     try {
-      await dialogWindow.loadFile(vaultPage);
-      dialogWindow.show();
-      return true;
-    } catch (error) {
-      if (!dialogWindow.isDestroyed()) dialogWindow.close();
-      throw error;
+      if (await drive.canAutoSync()) await syncPasswords(profile,{interactive:false});
+    } catch {
+      // the next automatic backup (every minute) tries again
     }
-  } finally {
-    openingVault = false;
-  }
+  },3000));
+}
+
+// "Save password?" card under the toolbar, on the right, after you sign in
+function placePasswordBubble() {
+  const bubble = passwordBubble;
+  if (!bubble || !window || window.isDestroyed()) return;
+  const top = activeTab?.videoFullscreen && !activeTab.atHome ? 0 : 86;
+  bubble.view.setVisible(top !== 0);
+  const {width} = window.getContentBounds();
+  const bubbleWidth = Math.min(380,width - 24);
+  let right = width - 12;
+  if (downloadsView?.getVisible()) right = Math.min(right,downloadsView.getBounds().x - 8);
+  bubble.view.setBounds({x:Math.max(12,right - bubbleWidth),y:top + 6,width:bubbleWidth,height:184});
+}
+function closePasswordBubble() {
+  const bubble = passwordBubble;
+  if (!bubble) return;
+  passwordBubble = undefined;
+  clearTimeout(bubble.timer);
+  if (window && !window.isDestroyed()) window.contentView.removeChildView(bubble.view);
+  if (!bubble.view.webContents.isDestroyed()) bubble.view.webContents.close();
+}
+function offerToSave(tab, profile, record, update) {
+  closePasswordBubble();
+  const view = new WebContentsView({webPreferences:{...preferences,preload:passwordsPreload}});
+  view.setBackgroundColor('#00000000');
+  view.webContents.on('will-navigate',event => event.preventDefault());
+  view.webContents.setWindowOpenHandler(() => ({action:'deny'}));
+  const bubble = {view,tab,profile,record,update};
+  passwordBubble = bubble;
+  // left alone, it goes away after a minute, like "Not now"
+  bubble.timer = setTimeout(() => { if (passwordBubble === bubble) closePasswordBubble(); },60_000);
+  window.contentView.addChildView(view);
+  placePasswordBubble();
+  bubble.ready = view.webContents.loadFile(passwordsPage).catch(() => {});
+  return bubble;
 }
 
 ipcMain.on('password-submitted', async (event, record) => {
-  const sender = activeTab?.view?.webContents;
+  const tab = activeTab;
   const frame = event.senderFrame;
-  if (smokeTest || vaultPrompt || openingVault || !window.isFocused() || activeTab?.atHome
-      || sender !== event.sender || !frame || frame !== sender.mainFrame) return;
+  if (!tab || tab.atHome || event.sender !== tab.view?.webContents || !frame || frame !== event.sender.mainFrame) return;
+  if (!smokeTest && !window.isFocused()) return;
   try {
-    const origin = new URL(frame.url).origin;
-    if (!origin.startsWith('https://') || origin !== record?.origin
+    const origin = passwordOrigin(frame.url);
+    if (!origin || origin !== record?.origin
         || typeof record.username !== 'string' || record.username.length > 1024
         || typeof record.password !== 'string' || !record.password || record.password.length > 4096) return;
     const profile = await selectedProfile();
-    if (!profile || sender !== activeTab?.view?.webContents || !window.isFocused()
-        || Date.now() - (recentPrompts.get(profile + '\n' + origin + '\n' + record.username) || 0) < 15_000) return;
-    await showVault(profile,{origin,username:record.username,password:record.password});
+    if (typeof profile !== 'string' || tab !== activeTab) return;
+    // the same sign-in sent twice in a row (some sites submit twice) is offered once
+    const key = [profile,origin,record.username,record.password].join('\n');
+    for (const [old,time] of recentPrompts) if (Date.now() - time > 15_000) recentPrompts.delete(old);
+    if (recentPrompts.has(key) || await passwords.isNever(profile,origin)) return;
+    const existing = (await passwords.forSite(profile,origin)).find(item => item.username === record.username);
+    if (existing?.password === record.password || tab !== activeTab) return;
+    recentPrompts.set(key,Date.now());
+    offerToSave(tab,profile,{origin,username:record.username,password:record.password},Boolean(existing));
   } catch {
-    // The website's submission continues even when the vault cannot be opened.
+    // the website's sign-in goes on even when its password can't be offered for saving
   }
 });
 
-function mergeVaultRecords(localRecords, cloudRecords) {
-  const merged = [...localRecords];
-  let changed = false;
-  for (const item of cloudRecords) {
-    if (!item || typeof item.origin !== 'string' || typeof item.username !== 'string' || typeof item.password !== 'string') continue;
-    if (!merged.some(existing => existing.origin === item.origin && existing.username === item.username)) {
-      merged.push(item);
-      changed = true;
-    }
-  }
-  return {records: merged, changed};
-}
-
-ipcMain.handle('vault:dialog', async (event, action, value) => {
-  const prompt = vaultPrompt;
-  if (!prompt || event.sender !== prompt.dialogWindow.webContents
-      || event.senderFrame?.url !== require('node:url').pathToFileURL(vaultPage).href) return {ok:false};
-  if (action === 'describe') return {ok:true,save:Boolean(prompt.record),create:!prompt.envelope,
-    profile:prompt.profile,origin:prompt.record?.origin,username:prompt.record?.username,connected:drive.isConnected()};
-  if (action === 'close') {
-    prompt.dialogWindow.close();
-    return {ok:true};
-  }
-  if (action === 'reveal' && Number.isInteger(value) && prompt.records?.[value]) {
-    return {ok:true,password:prompt.records[value].password};
-  }
-  if (action !== 'submit' || prompt.saving || typeof value !== 'string' || !value || value.length > 1024) return {ok:false};
-  prompt.saving = true;
+// A tab's own page script asks for the sign-ins saved for the site it shows, to fill in
+// its sign-in form. Only the tab's top page gets them, only for its own site, and only for
+// https sites (or a server on this PC).
+ipcMain.handle('passwords:for-page', async event => {
   try {
-    if (!prompt.envelope && value.length < 12) return {ok:false,message:'Enter a passphrase of at least 12 characters.'};
-    let records = prompt.envelope ? await decrypt(prompt.profile,value,prompt.envelope) : [];
-    if (vaultPrompt !== prompt) return {ok:false};
-    let mergedCloud = false;
-    let pending = await store.readPending(prompt.profile);
-    if (!pending && drive.isConnected()) {
-      try { pending = await drive.restoreVault(prompt.profile); } catch {}
+    const frame = event.senderFrame;
+    if (!tabs.some(tab => tab.view?.webContents === event.sender) || !frame || frame !== event.sender.mainFrame) return [];
+    const origin = passwordOrigin(frame.url);
+    if (!origin) return [];
+    const profile = await selectedProfile();
+    if (passwordOrigin(frame.url) !== origin) return [];
+    return (await passwords.forSite(profile,origin)).map(({username,password}) => ({username,password}));
+  } catch {
+    return [];
+  }
+});
+
+// Account → Saved passwords
+async function showPasswordManager(profile) {
+  if (passwordManager) {
+    passwordManager.dialogWindow.focus();
+    return;
+  }
+  const dialogWindow = new BrowserWindow({
+    parent:window,modal:true,show:false,width:600,height:560,minWidth:420,minHeight:360,
+    title:'Nour Browser · Saved passwords',autoHideMenuBar:true,
+    webPreferences:{...preferences,preload:passwordsPreload}
+  });
+  const manager = {dialogWindow,profile,records:[],never:[]};
+  passwordManager = manager;
+  dialogWindow.webContents.on('will-navigate',event => event.preventDefault());
+  dialogWindow.webContents.setWindowOpenHandler(() => ({action:'deny'}));
+  dialogWindow.on('closed',() => {
+    manager.records = [];
+    if (passwordManager === manager) passwordManager = undefined;
+  });
+  try {
+    await dialogWindow.loadFile(passwordsPage);
+    if (!smokeTest) dialogWindow.show();
+  } catch (error) {
+    if (!dialogWindow.isDestroyed()) dialogWindow.close();
+    throw error;
+  }
+}
+async function managerState(manager, message = '') {
+  manager.records = (await passwords.list(manager.profile)).sort((a,b) =>
+    siteName(a.origin).localeCompare(siteName(b.origin)) || a.username.localeCompare(b.username));
+  manager.never = await passwords.neverList(manager.profile);
+  const oldVault = await oldVaults.read(manager.profile).catch(() => null)
+    || await oldVaults.readPending(manager.profile).catch(() => null);
+  return {ok:true,mode:'list',profile:manager.profile,message,oldVault:Boolean(oldVault),
+    cloud:Boolean(manager.profile) && await drive.canAutoSync().catch(() => false),
+    records:manager.records.map(({origin,username},index) => ({site:siteName(origin),username,index})),
+    never:manager.never.map((origin,index) => ({site:siteName(origin),index}))};
+}
+// Passwords saved the old way (a vault opened with a passphrase) move over once, with that
+// passphrase typed one last time. The old vault file is kept, renamed, as a backup.
+async function moveOldVault(profile, passphrase) {
+  const envelope = await oldVaults.read(profile);
+  const pending = await oldVaults.readPending(profile).catch(() => null);
+  if (!envelope && !pending) return 0;
+  let records = [];
+  if (envelope) records = await decrypt(profile,passphrase,envelope);
+  if (pending) {
+    try { records = records.concat(await decrypt(profile,passphrase,pending)); }
+    catch (error) { if (!envelope) throw error; }
+  }
+  const moved = await passwords.addMany(profile,records);
+  await oldVaults.retire(profile);
+  return moved;
+}
+async function managerAction(manager, action, value) {
+  try {
+    if (action === 'describe') return await managerState(manager);
+    if (action === 'close') {
+      manager.dialogWindow.close();
+      return {ok:true};
     }
-    if (pending && isEnvelope(pending) && JSON.stringify(pending) !== JSON.stringify(prompt.envelope)) {
-      try {
-        const cloudRecords = await decrypt(prompt.profile,value,pending);
-        const result = mergeVaultRecords(records, cloudRecords);
-        records = result.records;
-        mergedCloud = result.changed || Boolean(await store.readPending(prompt.profile));
-        await store.clearPending(prompt.profile);
-      } catch {
-        // Cloud vault uses a different passphrase; keep local passwords untouched.
-      }
+    const record = Number.isInteger(value) ? manager.records[value] : undefined;
+    if (action === 'reveal' && record) return {ok:true,password:record.password};
+    if (action === 'copy' && record) {
+      clipboard.writeText(record.password);
+      return {ok:true};
     }
-    if (prompt.record) {
-      const record = prompt.record;
-      const next = records.filter(item => item.origin !== record.origin || item.username !== record.username);
-      const encrypted = await encrypt(prompt.profile,value,[...next,record]);
-      if (vaultPrompt !== prompt) return {ok:false};
-      await store.write(prompt.profile,encrypted);
-      // The confirmation also authorizes an encrypted backup when Drive is already connected.
-      if (drive.isConnected()) {
-        try {
-          await drive.backupVault(prompt.profile,encrypted);
-        } catch {
-          return {ok:true,notice:'Saved on this PC. Use Back up profile to retry the Google Drive backup.'};
-        }
-      }
-      return {ok:true,notice:drive.isConnected() ? '' : 'Saved on this PC. Use Back up profile to save an encrypted copy to Google Drive.'};
+    if (action === 'remove' && record) {
+      await passwords.remove(manager.profile,record.origin,record.username);
+      schedulePasswordSync(manager.profile);
+      return await managerState(manager,'Removed the password for ' + siteName(record.origin) + '.');
     }
-    if (mergedCloud) {
-      const encrypted = await encrypt(prompt.profile,value,records);
-      if (vaultPrompt !== prompt) return {ok:false};
-      await store.write(prompt.profile,encrypted);
-      prompt.envelope = encrypted;
-      if (drive.isConnected()) {
-        try { await drive.backupVault(prompt.profile,encrypted); } catch {}
-      }
+    if (action === 'allow' && Number.isInteger(value) && manager.never[value]) {
+      await passwords.allow(manager.profile,manager.never[value]);
+      return await managerState(manager);
     }
-    prompt.records = records;
-    return {ok:true,records:records.map(({origin,username},index) => ({origin,username,index}))};
+    if (action === 'move-old' && typeof value === 'string' && value && value.length <= 1024) {
+      const moved = await moveOldVault(manager.profile,value);
+      schedulePasswordSync(manager.profile);
+      return await managerState(manager,moved === 1 ? 'Moved 1 password.' : 'Moved ' + moved + ' passwords.');
+    }
   } catch (error) {
     return {ok:false,message:error.message};
-  } finally {
-    prompt.saving = false;
   }
+  return {ok:false};
+}
+async function bubbleAction(bubble, action) {
+  if (action === 'describe') {
+    return {ok:true,mode:'save',update:bubble.update,site:siteName(bubble.record.origin),username:bubble.record.username,
+      cloud:Boolean(bubble.profile) && await drive.canAutoSync().catch(() => false)};
+  }
+  try {
+    if (action === 'save') {
+      await passwords.save(bubble.profile,bubble.record);
+      schedulePasswordSync(bubble.profile);
+    } else if (action === 'never') {
+      await passwords.never(bubble.profile,bubble.record.origin);
+    } else if (action !== 'dismiss') {
+      return {ok:false};
+    }
+  } catch (error) {
+    return {ok:false,message:error.message};
+  }
+  setImmediate(() => { if (passwordBubble === bubble) closePasswordBubble(); });
+  return {ok:true};
+}
+ipcMain.handle('passwords:page', async (event, action, value) => {
+  const bubble = passwordBubble && event.sender === passwordBubble.view.webContents ? passwordBubble : null;
+  const manager = passwordManager && event.sender === passwordManager.dialogWindow.webContents ? passwordManager : null;
+  if ((!bubble && !manager) || event.senderFrame?.url !== require('node:url').pathToFileURL(passwordsPage).href) return {ok:false};
+  return bubble ? bubbleAction(bubble,action) : managerAction(manager,action,value);
 });
 
 let cloudBusy = false;
+// per profile: the backup text Drive holds as far as this PC knows, and that file's
+// modifiedTime when this PC last read or wrote it
+const lastProfileUpload = new Map();
+const lastPulled = new Map();
 ipcMain.handle('profile-cloud', async (event, action, data) => {
   if (event.sender !== home?.webContents || fileURLToPath(event.senderFrame.url) !== homePage) {
     return {ok:false, message:'Cloud backup is only available from Nour Browser Home.'};
   }
-  if (action === 'vault-open') {
-    const profile = await selectedProfile();
-    if (!profile) return {ok:false,message:'Select a named profile first.'};
+  if (action === 'passwords-open') {
     try {
-      return await showVault(profile) ? {ok:true} : {ok:false,message:'There are no saved passwords for this profile.'};
+      await showPasswordManager(await selectedProfile());
+      return {ok:true};
     } catch (error) {
       return {ok:false,message:error.message};
     }
@@ -887,14 +995,43 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
   if (action === 'config-status') {
     return {ok:true, configured: await drive.hasConfig(), connected: await drive.canAutoSync()};
   }
+  // Every minute (and soon after each change) Home first pulls the profile's backup, merges
+  // what other PCs changed, then syncs the result back.
+  if (action === 'pull') {
+    if (typeof data !== 'string' || !data || cloudBusy || !(await drive.canAutoSync())) return {ok:false, skipped:true};
+    try {
+      const result = await drive.pullIfChanged(data, lastPulled.get(data), {interactive:false});
+      if (!result.exists) return {ok:true, snapshot:null};
+      let snapshot = null;
+      if (result.snapshot?.profile === data) {
+        snapshot = result.snapshot;
+        lastProfileUpload.set(data, JSON.stringify(snapshot));
+      }
+      lastPulled.set(data, result.modifiedTime);
+      return {ok:true, snapshot};
+    } catch (error) {
+      return {ok:false, message:error.message};
+    }
+  }
   if (action === 'sync') {
     if (!(await drive.canAutoSync()) || cloudBusy) return {ok:true, skipped:true};
     if (data?.version !== 1 || typeof data.profile !== 'string' || !data.profile) return {ok:false, message:'Invalid sync payload.'};
     cloudBusy = true;
     try {
-      await drive.backup(data, {interactive:false});
-      const envelope = await store.read(data.profile);
-      if (envelope && !(await store.readPending(data.profile))) await drive.backupVault(data.profile, envelope, {interactive:false});
+      // the profile backup is only rewritten when something changed
+      const text = JSON.stringify(data);
+      if (lastProfileUpload.get(data.profile) !== text) {
+        // Another PC changed the backup after this one last read it: don't overwrite its
+        // change; Home pulls and merges it first, then tries again.
+        const known = lastPulled.get(data.profile);
+        if (known !== undefined && await drive.backupTime(data.profile, {interactive:false}) !== known) {
+          return {ok:true, skipped:true, stale:true};
+        }
+        const saved = await drive.backup(data, {interactive:false});
+        lastProfileUpload.set(data.profile, text);
+        if (saved?.modifiedTime) lastPulled.set(data.profile, saved.modifiedTime);
+      }
+      await syncPasswords(data.profile, {interactive:false});
       return {ok:true};
     } catch (error) {
       return {ok:false, message:error.message};
@@ -920,64 +1057,29 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
       await drive.authorize();
       let targetProfile = typeof data === 'string' ? data : '';
       let snapshot = targetProfile ? await drive.restore(targetProfile, true) : null;
-      let envelope = targetProfile ? await drive.restoreVault(targetProfile) : null;
       // The newest backup of any profile is only a starting point when no profile was
       // chosen. A named profile without a backup of its own starts fresh: taking another
-      // profile's backup would mix favorites, and its password vault (sealed to that other
-      // profile's name) could never be opened under this one.
+      // profile's backup would mix its favorites and passwords into this one.
       if (!targetProfile) {
         snapshot = await drive.restoreLatest();
-        if (snapshot?.profile) {
-          targetProfile = snapshot.profile;
-          envelope = await drive.restoreVault(snapshot.profile);
-        }
+        if (snapshot?.profile) targetProfile = snapshot.profile;
       }
       if (snapshot && snapshot.profile !== targetProfile) snapshot = null;
-      if (envelope && !isEnvelope(envelope)) throw new Error('The cloud password vault is invalid.');
-      let vaultState = 'none';
-      if (targetProfile) {
-        const localEnvelope = await store.read(targetProfile);
-        if (envelope) {
-          if (!localEnvelope) {
-            await store.write(targetProfile, envelope);
-            vaultState = 'downloaded';
-          } else if (JSON.stringify(localEnvelope) !== JSON.stringify(envelope)) {
-            await store.writePending(targetProfile, envelope);
-            vaultState = 'pending-merge';
-          } else {
-            vaultState = 'synced';
-          }
-        } else if (localEnvelope) {
-          await drive.backupVault(targetProfile, localEnvelope);
-          vaultState = 'uploaded';
-        }
-      }
-      return {ok:true, profile: targetProfile || undefined, snapshot, vaultState};
+      // this PC's saved passwords and the ones on Drive are joined, both ways
+      const passwordCount = targetProfile ? await syncPasswords(targetProfile) : null;
+      return {ok:true, profile: targetProfile || undefined, snapshot, passwords:passwordCount};
     }
     else if (action === 'backup' && data?.version === 1 && typeof data.profile === 'string') {
-      await drive.backup(data);
-      const envelope = await store.read(data.profile);
-      if (envelope && !(await store.readPending(data.profile))) await drive.backupVault(data.profile,envelope);
+      const saved = await drive.backup(data);
+      lastProfileUpload.set(data.profile, JSON.stringify(data));
+      if (saved?.modifiedTime) lastPulled.set(data.profile, saved.modifiedTime);
+      return {ok:true, passwords:await syncPasswords(data.profile)};
     } else if (action === 'restore' && typeof data === 'string') {
       let snapshot = await drive.restore(data,true);
-      const envelope = await drive.restoreVault(data);
       if (snapshot && snapshot.profile !== data) snapshot = null;
-      if (!snapshot && !envelope) throw new Error('No Google Drive backup was found for this profile name.');
-      if (envelope && !isEnvelope(envelope)) throw new Error('The cloud password vault is invalid.');
-      let vaultState = 'none';
-      if (envelope) {
-        const localEnvelope = await store.read(data);
-        if (!localEnvelope) {
-          await store.write(data, envelope);
-          vaultState = 'downloaded';
-        } else if (JSON.stringify(localEnvelope) !== JSON.stringify(envelope)) {
-          await store.writePending(data, envelope);
-          vaultState = 'pending-merge';
-        } else {
-          vaultState = 'synced';
-        }
-      }
-      return {ok:true,snapshot,vaultState};
+      const passwordCount = await syncPasswords(data);
+      if (!snapshot && !passwordCount) throw new Error('No Google Drive backup was found for this profile name.');
+      return {ok:true,snapshot,passwords:passwordCount};
     }
     // (no 'vault-restore': the Home page never used it, and it let the page replace the
     // profile's saved-password vault with any file it passed in)
@@ -1023,6 +1125,11 @@ ipcMain.on('browser:action', (event, action, value) => {
     return;
   }
   if (action === 'ready') {
+    chromeReady = true;
+    if (addressFocusPending) {
+      addressFocusPending = false;
+      focusAddressBar();
+    }
     void publishState();
     downloads.refresh();
     if (chromeColors) window.webContents.send('browser:chrome-theme',chromeColors);
@@ -1094,14 +1201,23 @@ app.whenReady().then(async () => {
   const assert = require('node:assert/strict');
   const firstHome = activeTab;
   await home.webContents.executeJavaScript("query.value = 'existing search draft'");
+  await window.webContents.executeJavaScript("document.querySelector('#address').blur()");
   const freshHome = newTab();
   await Promise.resolve();
   assert.equal(await home.webContents.executeJavaScript('query.value'),'');
+  // the cursor waits in the address bar, ready to type
+  let focusedBox;
+  for (let wait = 0; wait < 40; wait++) {
+    focusedBox = await window.webContents.executeJavaScript('document.activeElement?.id');
+    if (focusedBox === 'address') break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(focusedBox,'address');
   selectTab(firstHome);
   await Promise.resolve();
   assert.equal(await home.webContents.executeJavaScript('query.value'),'existing search draft');
   closeTab(freshHome);
-  console.log('New Home tabs start with an empty search box and keep their own drafts.');
+  console.log('New tabs put the cursor in the address bar; Home search boxes keep their own drafts.');
   if (process.argv.includes('--test-group-fonts')) {
     const results = await home.webContents.executeJavaScript(`(async () => {
       folders.push('Reading');
@@ -1150,6 +1266,16 @@ app.whenReady().then(async () => {
       return;
     }
     res.setHeader('Content-Type','text/html');
+    if (req.url === '/login') {
+      res.end('<title>Sign-in test</title><form method=post action=/signed-in><input name=user autocomplete=username>'
+        + '<input name=pass type=password autocomplete=current-password><button>Sign in</button></form>');
+      return;
+    }
+    if (req.url === '/signed-in') {
+      req.resume();
+      res.end('<title>Signed in</title><p>Welcome</p>');
+      return;
+    }
     res.end('<title>Bookmark test</title><div id=movie_player class=html5-video-player style="position:relative;width:480px;height:240px"><video width=480 height=240></video></div><p>Test page</p>');
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -1499,21 +1625,144 @@ app.whenReady().then(async () => {
     }
   }
   console.log('Network speed status bar, desktop tabs, HTTP navigation, and profile bookmarking passed.');
-  if (process.argv.includes('--test-vault')) {
-    const profile = 'Vault test';
-    await showVault(profile,{origin:'https://example.test',username:'demo',password:'test-only-secret'});
-    const prompt = vaultPrompt.dialogWindow;
-    const saved = await prompt.webContents.executeJavaScript("window.vault.request('submit','test-only-vault-passphrase')");
-    assert.equal(saved.ok,true);
-    const envelope = await store.read(profile);
-    assert.equal(isEnvelope(envelope),true);
-    assert.equal(JSON.stringify(envelope).includes('test-only-secret'),false);
-    await assert.rejects(decrypt(profile,'wrong passphrase',envelope),/did not unlock/);
-    await assert.rejects(decrypt('Another profile','test-only-vault-passphrase',envelope),/did not unlock/);
-    assert.equal((await decrypt(profile,'test-only-vault-passphrase',envelope))[0].password,'test-only-secret');
-    prompt.close();
-    console.log('Vault dialog, encrypted storage, wrong-passphrase rejection, and profile isolation passed.');
+  if (process.argv.includes('--test-passwords') || process.argv.includes('--test-vault')) {
+    const fs = require('node:fs/promises');
+    const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+    async function until(check, what) {
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const value = await check();
+        if (value) return value;
+        await wait(100);
+      }
+      throw new Error('Timed out waiting for ' + what);
+    }
+    const profile = await selectedProfile();
+    const loginAddress = new URL('login',url).href;
+    const site = new URL(url).origin;
+    const loaded = () => new Promise(resolve => activeTab.view.webContents.once('did-finish-load',resolve));
+    async function signIn(password, freshPassword) {
+      let pageLoaded = loaded();
+      navigate(activeTab,loginAddress);
+      await pageLoaded;
+      const page = activeTab.view.webContents;
+      page.focus();
+      if (freshPassword) {
+        // saved before: the form fills in by itself
+        await until(() => page.executeJavaScript("document.querySelector('[name=user]').value === 'demo'"),'the form to fill in');
+      } else {
+        await page.executeJavaScript("document.querySelector('[name=user]').focus()");
+        await page.insertText('demo');
+      }
+      await page.executeJavaScript("document.querySelector('[name=pass]').focus(); document.querySelector('[name=pass]').select()");
+      await page.insertText(password);
+      pageLoaded = loaded();
+      await page.executeJavaScript("document.querySelector('form').requestSubmit(); true",true);
+      await pageLoaded;
+      const bubble = await until(() => passwordBubble,'the Save password card');
+      await bubble.ready;
+      const card = bubble.view.webContents;
+      await until(() => card.executeJavaScript("document.body.dataset.ready === 'true'"),'the card to show');
+      const shown = await card.executeJavaScript("[document.querySelector('#title').textContent,document.querySelector('#detail').textContent]");
+      // the card fits its space under the toolbar, buttons and all
+      const fit = await card.executeJavaScript("[Math.ceil(document.querySelector('#save-card').getBoundingClientRect().bottom),innerHeight,innerWidth]");
+      assert.ok(fit[0] <= fit[1] && fit[2] >= 300,'Save card is ' + fit[0] + 'px tall in a ' + fit[2] + ' x ' + fit[1] + ' space');
+      await card.executeJavaScript("document.querySelector('#save').click()");
+      await until(() => !passwordBubble,'the card to close after Save');
+      return shown;
+    }
+    // signing in by typing offers to save; Save keeps it, sealed on disk, for this profile only
+    assert.deepEqual(await signIn('test-only-secret'),['Save password?',new URL(url).host + ' · demo']);
+    assert.deepEqual((await passwords.forSite(profile,site)).map(({username,password}) => [username,password]),
+      [['demo','test-only-secret']]);
+    assert.equal((await passwords.forSite('Another profile',site)).length,0);
+    const sealed = path.join(app.getPath('userData'),'passwords');
+    for (const name of await fs.readdir(sealed)) {
+      assert.equal((await fs.readFile(path.join(sealed,name))).includes('test-only-secret'),false);
+    }
+    // the next visit fills the form in; typing a new password offers to update it
+    assert.deepEqual(await signIn('test-only-newer',true),['Update password?',new URL(url).host + ' · demo']);
+    assert.equal((await passwords.forSite(profile,site))[0].password,'test-only-newer');
+    let pageLoaded = loaded();
+    navigate(activeTab,loginAddress);
+    await pageLoaded;
+    assert.deepEqual(await until(async () => {
+      const values = await activeTab.view.webContents.executeJavaScript(
+        "[document.querySelector('[name=user]').value,document.querySelector('[name=pass]').value]");
+      return values[1] && values;
+    },'the saved password to be filled in'),['demo','test-only-newer']);
+    // Account → Saved passwords: Show, then moving passwords from an old passphrase vault
+    await showPasswordManager(profile);
+    let manager = passwordManager.dialogWindow.webContents;
+    await until(() => manager.executeJavaScript("document.body.dataset.ready === 'true'"),'Saved passwords to open');
+    await manager.executeJavaScript("document.querySelector('#password-list .show').click()");
+    await until(() => manager.executeJavaScript("document.querySelector('#password-list .secret').textContent === 'test-only-newer'"),
+      'Show to reveal the password');
+    passwordManager.dialogWindow.close();
+    await until(() => !passwordManager,'Saved passwords to close');
+    const {encrypt} = require('./vault.cjs');
+    await oldVaults.write(profile,await encrypt(profile,'test-only-vault-passphrase',
+      [{origin:'https://old.example',username:'old',password:'test-only-old'}]));
+    await showPasswordManager(profile);
+    manager = passwordManager.dialogWindow.webContents;
+    await until(() => manager.executeJavaScript("document.body.dataset.ready === 'true'"),'Saved passwords to reopen');
+    assert.equal(await manager.executeJavaScript("document.querySelector('#old-vault').hidden"),false);
+    const tryPassphrase = value => manager.executeJavaScript("document.querySelector('#old-passphrase').value = "
+      + JSON.stringify(value) + "; document.querySelector('#old-form').requestSubmit(); true");
+    await tryPassphrase('wrong passphrase');
+    await until(() => manager.executeJavaScript("/did not unlock/.test(document.querySelector('#status').textContent)"),
+      'a wrong passphrase to be refused');
+    await tryPassphrase('test-only-vault-passphrase');
+    await until(() => manager.executeJavaScript("document.querySelector('#old-vault').hidden"),'the old passwords to move');
+    assert.deepEqual((await passwords.list(profile)).map(item => item.username).sort(),['demo','old']);
+    assert.equal(await oldVaults.read(profile),null);
+    await manager.executeJavaScript("[...document.querySelectorAll('#password-list li')]"
+      + ".find(row => row.textContent.includes('old.example')).querySelector('.remove').click()");
+    await until(async () => (await passwords.list(profile)).length === 1,'Remove to delete the password');
+    passwordManager.dialogWindow.close();
+    // Google Drive: the newest change wins both ways, and removals travel too
+    const later = Date.now() + 60_000;
+    const merged = await passwords.mergeCloud(profile,{version:1,
+      records:[{origin:'https://cloud.example',username:'c',password:'test-only-cloud',saved:later}],
+      removed:[{origin:site,username:'demo',at:later}]});
+    assert.deepEqual((await passwords.list(profile)).map(item => item.username),['c']);
+    assert.equal(merged.upload,true);
+    assert.equal((await passwords.mergeCloud(profile,merged.cloud)).upload,false);
+    console.log('Password saving, updating, filling in, Saved passwords, moving old vault passwords, and Drive merging passed.');
   }
+  // Google Drive favorites sync: edits, additions, removals and order from both PCs meet
+  const syncCheck = await home.webContents.executeJavaScript(`(() => {
+    const item = (name, url) => ({name, url, folder:''});
+    const entries = list => list.map(entry => [entry.url, fingerprint(entry)]);
+    const names = list => list.map(entry => entry.name);
+    const a = item('A','https://a.test/'), b = item('B','https://b.test/'), c = item('C','https://c.test/');
+    // here: A renamed, B removed, L added; there: C removed, D added
+    const both = names(mergeThreeWay(entries([a,b,c]), [{...a,name:'A renamed'},c,item('L','https://l.test/')],
+      [a,b,item('D','https://d.test/')], favoriteKey, fingerprint));
+    // reordered here: this order stays, the other PC's new one is added
+    const reordered = names(mergeThreeWay(entries([a,b,c]), [c,a,b], [a,b,c,item('D','https://d.test/')],
+      favoriteKey, fingerprint));
+    if (!profiles.includes('Sync test')) {
+      profiles = [...profiles,'Sync test'];
+      write(profilesKey,profiles);
+    }
+    activateProfile('Sync test');
+    favorites = [a,b];
+    write(profileKey('fieldnote-favorites'),favorites);
+    folders = ['Old group'];
+    write(profileKey('fieldnote-folders'),folders);
+    write(cloudBaseKey('Sync test'),cloudBaseOf(buildCloudSnapshot('Sync test')));
+    // the other PC removed B and the group, added C and changed the grid; this one added L
+    const cloud = JSON.parse(JSON.stringify({...buildCloudSnapshot('Sync test'),
+      favorites:[a,c], folders:[], grid:{cols:7,rows:2}}));
+    favorites = [...favorites,item('L','https://l.test/')];
+    write(profileKey('fieldnote-favorites'),favorites);
+    const used = mergeFromCloud(cloud,'Sync test');
+    return {both, reordered, used, names:names(favorites), stored:names(read(profileKey('fieldnote-favorites'),[])),
+      folders, grid:read(profileKey('fieldnote-grid'),null)};
+  })()`);
+  assert.deepEqual(syncCheck,{both:['A renamed','D','L'], reordered:['C','A','B','D'], used:true,
+    names:['A','C','L'], stored:['A','C','L'], folders:[], grid:{cols:7,rows:2}});
+  console.log('Favorites sync merged edits, additions, removals, order, and grid from both PCs.');
   // Home must still come up when its saved data is damaged (half-written, or edited by hand):
   // the good entries are kept, and the rest falls back to the defaults.
   await home.webContents.executeJavaScript(`(() => {

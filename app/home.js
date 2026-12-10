@@ -13,8 +13,7 @@ if (!window.profileCloud && window._androidCloud) {
     window._androidCloud.call(id, action, payload === undefined ? '' : JSON.stringify(payload));
   });
   window.profileCloud = {
-    openVault: () => Promise.resolve({ok:false, message:'Password vault is available on desktop.'}),
-    restoreVault: () => Promise.resolve({ok:true}),
+    openPasswords: () => Promise.resolve({ok:false, message:'Saved passwords are available on desktop.'}),
     configStatus: () => invokeAndroidCloud('config-status'),
     selectConfig: () => invokeAndroidCloud('select-config'),
     connect: profile => invokeAndroidCloud('connect', profile),
@@ -77,11 +76,10 @@ function cloudSummary(list) {
 function scheduleCloudSync() {
   if (!cloudConnected || suppressCloudSync || !activeProfile || !window.profileCloud?.sync) return;
   clearTimeout(cloudSyncTimer);
-  cloudSyncTimer = setTimeout(async () => {
+  cloudSyncTimer = setTimeout(() => {
     cloudSyncTimer = undefined;
-    if (!cloudConnected || !activeProfile) return;
-    const result = await window.profileCloud.sync(buildCloudSnapshot(activeProfile));
-    if (result?.ok && !result.skipped) noteCloudSync();
+    // pulls other PCs' changes first, so this upload doesn't overwrite them
+    if (cloudConnected && activeProfile) void syncWithCloud();
   }, 1500);
 }
 function write(key, value) {
@@ -630,26 +628,23 @@ if (window.profileCloud) {
         selectDriveConfig.textContent = result.configured ? 'Change OAuth JSON' : 'Select OAuth JSON';
         cloudConnected = Boolean(result.connected);
         if (showHint && cloudConnected && !cloudStatus.textContent) {
-          cloudStatus.textContent = 'Auto-backup is active (every 15 minutes).' + (lastAutoSync ? ' Last synced ' + lastAutoSync + '.' : '');
+          cloudStatus.textContent = 'Auto-backup is active (every minute).' + (lastAutoSync ? ' Last synced ' + lastAutoSync + '.' : '');
         }
       }
     } catch {}
   }
-  async function runPeriodicBackup() {
-    if (!cloudConnected || !activeProfile || !window.profileCloud?.sync) return;
-    try {
-      const result = await window.profileCloud.sync(buildCloudSnapshot(activeProfile));
-      if (result?.ok && !result.skipped) noteCloudSync();
-    } catch {}
-  }
-  setInterval(() => { void runPeriodicBackup(); }, 15 * 60 * 1000);
+  // Every minute, and once shortly after start: other PCs' changes to favorites, groups,
+  // theme and passwords come down, and this PC's go up.
+  const runPeriodicBackup = () => { void syncWithCloud(); };
+  setInterval(runPeriodicBackup, 60 * 1000);
+  setTimeout(runPeriodicBackup, 5000);
   document.querySelector('#open-account').addEventListener('click', () => {
     cloudStatus.textContent = '';
     refreshDriveConfigStatus(true);
   });
   refreshDriveConfigStatus(false);
   document.querySelector('#open-password-vault').addEventListener('click', async () => {
-    const result = await window.profileCloud.openVault();
+    const result = await window.profileCloud.openPasswords();
     if (!result.ok) cloudStatus.textContent = result.message;
   });
   selectDriveConfig.addEventListener('click', async () => {
@@ -691,19 +686,30 @@ if (window.profileCloud) {
     }
     return activeProfile === name ? true : activateProfile(name);
   }
+  // saved passwords travel with the profile's Drive backup
+  function passwordNote(count) {
+    if (!Number.isInteger(count) || count < 1) return '';
+    return ' ' + (count === 1 ? '1 saved password' : count + ' saved passwords') + ' included.';
+  }
   async function cloudAction(action) {
     if (action !== 'connect' && !activeProfile) {
       cloudStatus.textContent = 'Create or select a named profile first.';
       return;
     }
     const profile = activeProfile;
-    const snapshot = buildCloudSnapshot(profile);
     cloudAccount.disabled = true;
     profileSelect.disabled = true;
     profileName.disabled = true;
     profileForm.querySelector('button').disabled = true;
     cloudStatus.textContent = 'Working with Google Drive…';
     try {
+      let snapshot;
+      if (action === 'backup') {
+        // other PCs' changes come in first, so backing up doesn't overwrite them
+        const pulled = window.profileCloud.pull ? await window.profileCloud.pull(profile).catch(() => null) : null;
+        if (pulled?.ok && pulled.snapshot) mergeFromCloud(pulled.snapshot, profile);
+        snapshot = buildCloudSnapshot(profile);
+      }
       const result = await window.profileCloud[action](action === 'backup' ? snapshot : profile);
       if (!result.ok) throw new Error(result.message);
       cloudConnected = true;
@@ -718,28 +724,30 @@ if (window.profileCloud) {
             mergeCloudProfile(result.snapshot, targetProfile);
             merged = true;
           }
-          const synced = await window.profileCloud.sync(buildCloudSnapshot(targetProfile));
+          const syncedSnapshot = buildCloudSnapshot(targetProfile);
+          const synced = await window.profileCloud.sync(syncedSnapshot);
           if (!synced.ok && !synced.skipped) throw new Error('Merged locally, but could not sync back to Google Drive: ' + synced.message);
+          // from here on, the every-minute sync compares both sides with this agreed state
+          if (!synced.skipped) write(cloudBaseKey(targetProfile), cloudBaseOf(syncedSnapshot));
           noteCloudSync();
-          const summary = ' (' + cloudSummary(favorites) + ').';
-          const vaultNote = result.vaultState === 'pending-merge'
-            ? ' Open Saved passwords to merge cloud passwords with your local ones.'
-            : '';
+          const summary = ' (' + cloudSummary(favorites) + ').' + passwordNote(result.passwords);
           if (action === 'connect') {
             cloudStatus.textContent = merged
-              ? 'Connected and synced ' + targetProfile + summary + vaultNote
-              : 'Connected and backed up ' + targetProfile + summary + vaultNote;
+              ? 'Connected and synced ' + targetProfile + summary
+              : 'Connected and backed up ' + targetProfile + summary;
           } else {
             cloudStatus.textContent = merged
-              ? 'Merged cloud data with ' + targetProfile + ' and synced' + summary + vaultNote
-              : 'Synced ' + targetProfile + summary + vaultNote;
+              ? 'Merged cloud data with ' + targetProfile + ' and synced' + summary
+              : 'Synced ' + targetProfile + summary;
           }
         } else {
           cloudStatus.textContent = 'Connected to Google Drive. Create a profile to sync your favorites.';
         }
       } else {
         noteCloudSync();
-        cloudStatus.textContent = 'Backed up ' + profile + ' to Google Drive (' + cloudSummary(favorites) + ').';
+        write(cloudBaseKey(profile), cloudBaseOf(snapshot));
+        cloudStatus.textContent = 'Backed up ' + profile + ' to Google Drive (' + cloudSummary(favorites) + ').'
+          + passwordNote(result.passwords);
       }
     } catch (error) {
       cloudStatus.textContent = error.message;
@@ -755,7 +763,9 @@ if (window.profileCloud) {
   }
 }
 
-function mergeCloudProfile(snapshot, profile) {
+// Checks a profile backup from Google Drive. Returns its theme and grid when this version
+// can use them (null otherwise); throws when the backup itself can't be used.
+function checkCloudSnapshot(snapshot, profile) {
   // never another profile's backup: its favorites would be mixed into this one
   if (snapshot?.profile !== profile) throw new Error('This Google Drive backup belongs to another profile.');
   const settings = snapshot?.appearance;
@@ -782,6 +792,12 @@ function mergeCloudProfile(snapshot, profile) {
            && (item.customIcon === undefined || isCustomIcon(item.customIcon)))) {
     throw new Error('This Google Drive backup is invalid or incompatible.');
   }
+  return {appearance:cloudAppearance, grid:cloudGrid};
+}
+
+// First connect or Restore: everything from Drive is added to what this PC has.
+function mergeCloudProfile(snapshot, profile) {
+  const {appearance:cloudAppearance, grid:cloudGrid} = checkCloudSnapshot(snapshot, profile);
   const mergedFolders = [...folders];
   for (const folder of snapshot.folders) {
     if (!mergedFolders.includes(folder)) mergedFolders.push(folder);
@@ -825,6 +841,166 @@ function mergeCloudProfile(snapshot, profile) {
     if (cloudAppearance) applyAppearance(cloudAppearance);
     if (cloudGrid) applyGridLayout(cloudGrid.cols, cloudGrid.rows);
   }
+}
+
+// ---- Two-way sync with Google Drive: every minute, and soon after each change here ----
+// Each PC remembers what it and Drive last agreed on: a fingerprint of every favorite, the
+// group names, and fingerprints of the theme and grid. Comparing both sides with that tells
+// a change made on another PC (added, edited, removed, reordered) from one made here, so a
+// removal travels too instead of coming back.
+function canonical(value) {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().filter(key => value[key] !== undefined)
+      .map(key => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+function fingerprint(value) {
+  const text = canonical(value);
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return text.length.toString(36) + '.' + hash.toString(36);
+}
+function uniqueBy(list, keyOf) {
+  const seen = new Set();
+  return list.filter(item => !seen.has(keyOf(item)) && seen.add(keyOf(item)));
+}
+const favoriteKey = item => item.url;
+const cloudBaseKey = profile => profileKey('fieldnote-cloud-base', profile);
+function cloudBaseOf(snapshot) {
+  return {version:1,
+    favorites:uniqueBy(snapshot.favorites, favoriteKey).map(item => [favoriteKey(item), fingerprint(item)]),
+    folders:[...new Set(snapshot.folders)],
+    appearance:fingerprint(snapshot.appearance), grid:fingerprint(snapshot.grid)};
+}
+function readCloudBase(profile) {
+  const base = read(cloudBaseKey(profile), null);
+  if (base?.version !== 1 || !Array.isArray(base.favorites) || !Array.isArray(base.folders)) return null;
+  return {...base,
+    favorites:base.favorites.filter(entry => Array.isArray(entry) && isText(entry[0]) && isText(entry[1])),
+    folders:base.folders.filter(isText)};
+}
+// For each item: on both sides → the side that changed it since the agreed state wins (this
+// PC when both did); on one side only → kept if it's new or was changed there, dropped if
+// the other side removed it. Order: the other PC's, unless the order was changed here.
+function mergeThreeWay(agreedEntries, here, there, keyOf, printOf) {
+  const agreed = new Map(agreedEntries);
+  const hereByKey = new Map(here.map(item => [keyOf(item), item]));
+  const thereByKey = new Map(there.map(item => [keyOf(item), item]));
+  const kept = new Map();
+  for (const key of new Set([...hereByKey.keys(), ...thereByKey.keys()])) {
+    const mine = hereByKey.get(key);
+    const theirs = thereByKey.get(key);
+    const before = agreed.get(key);
+    if (mine !== undefined && theirs !== undefined) {
+      kept.set(key, before !== undefined && printOf(mine) === before ? theirs : mine);
+    } else if (mine !== undefined) {
+      if (before === undefined || printOf(mine) !== before) kept.set(key, mine);
+    } else if (before === undefined || printOf(theirs) !== before) {
+      kept.set(key, theirs);
+    }
+  }
+  const agreedOrder = agreedEntries.map(([key]) => key);
+  const hereOrder = here.map(keyOf);
+  const thereOrder = there.map(keyOf);
+  const common = (list, other) => {
+    const others = new Set(other);
+    return list.filter(key => others.has(key)).join('\n');
+  };
+  const reorderedHere = common(hereOrder, agreedOrder) !== common(agreedOrder, hereOrder);
+  const order = reorderedHere ? [...hereOrder, ...thereOrder] : [...thereOrder, ...hereOrder];
+  return [...new Set(order)].filter(key => kept.has(key)).map(key => kept.get(key));
+}
+// Joins the profile's backup from Drive into this PC's favorites, groups, theme and grid.
+// Returns false when the backup can't be used (this PC's copy then replaces it).
+function mergeFromCloud(snapshot, profile) {
+  let cloud;
+  try {
+    cloud = checkCloudSnapshot(snapshot, profile);
+  } catch {
+    return false;
+  }
+  if (profile !== activeProfile) return false;
+  const base = readCloudBase(profile) || {favorites:[], folders:[], appearance:'', grid:''};
+  const local = buildCloudSnapshot(profile);
+  const mergedFavorites = mergeThreeWay(base.favorites, uniqueBy(local.favorites, favoriteKey),
+    uniqueBy(snapshot.favorites, favoriteKey), favoriteKey, fingerprint);
+  const mergedFolders = mergeThreeWay(base.folders.map(name => [name, name]), [...new Set(local.folders)],
+    [...new Set(snapshot.folders)], name => name, name => name);
+  // a group removed on one side stays while the other side still has favorites in it
+  for (const item of mergedFavorites) {
+    if (item.folder && !mergedFolders.includes(item.folder)) mergedFolders.push(item.folder);
+  }
+  // theme and grid: the other PC's, unless they were changed here too
+  const takeCloud = (mine, theirs, before) => before === fingerprint(mine) && fingerprint(theirs) !== before;
+  const newAppearance = cloud.appearance && takeCloud(local.appearance, snapshot.appearance, base.appearance)
+    ? cloud.appearance : null;
+  const newGrid = cloud.grid && takeCloud(local.grid, snapshot.grid, base.grid) ? cloud.grid : null;
+  const changes = [];
+  if (fingerprint(mergedFavorites) !== fingerprint(local.favorites)) changes.push(['fieldnote-favorites', favorites, mergedFavorites]);
+  if (fingerprint(mergedFolders) !== fingerprint(local.folders)) changes.push(['fieldnote-folders', folders, mergedFolders]);
+  if (newAppearance) changes.push(['fieldnote-theme', read(profileKey('fieldnote-theme', profile), 'pine'), newAppearance]);
+  if (newGrid) changes.push(['fieldnote-grid', read(profileKey('fieldnote-grid', profile), {cols:5, rows:3}), newGrid]);
+  if (!changes.length) return true;
+  suppressCloudSync = true;
+  try {
+    for (const [index, [key, , value]] of changes.entries()) {
+      if (write(profileKey(key, profile), value)) continue;
+      for (const [oldKey, oldValue] of changes.slice(0, index)) write(profileKey(oldKey, profile), oldValue);
+      throw new Error('Nour Browser could not save the synced profile.');
+    }
+  } finally {
+    suppressCloudSync = false;
+  }
+  favorites = mergedFavorites;
+  folders = mergedFolders;
+  if (activeFolder && !folders.includes(activeFolder)) activeFolder = '';
+  render();
+  if (newAppearance) applyAppearance(newAppearance);
+  if (newGrid) applyGridLayout(newGrid.cols, newGrid.rows);
+  return true;
+}
+// Pull what other PCs changed, merge it, then upload the result (and sync passwords).
+// One run at a time; a change made during a run gets another run right after.
+let cloudSyncRun = null;
+let cloudSyncAgain = false;
+function syncWithCloud() {
+  if (cloudSyncRun) {
+    cloudSyncAgain = true;
+    return cloudSyncRun;
+  }
+  cloudSyncRun = (async () => {
+    for (let round = 0; round < 3; round++) {
+      cloudSyncAgain = false;
+      const stale = await syncWithCloudOnce();
+      if (!stale && !cloudSyncAgain) break;
+    }
+  })().finally(() => { cloudSyncRun = null; });
+  return cloudSyncRun;
+}
+async function syncWithCloudOnce() {
+  const profile = activeProfile;
+  if (!cloudConnected || !profile || !window.profileCloud?.sync) return false;
+  try {
+    if (window.profileCloud.pull) {
+      const pulled = await window.profileCloud.pull(profile);
+      // offline, or Drive busy: the next minute tries again; mid-drag: same
+      if (!pulled?.ok || profile !== activeProfile || document.body.classList.contains('reordering')) return false;
+      if (pulled.snapshot) mergeFromCloud(pulled.snapshot, profile);
+    }
+    const snapshot = buildCloudSnapshot(profile);
+    const result = await window.profileCloud.sync(snapshot);
+    if (result?.stale) return true;
+    if (result?.ok && !result.skipped) {
+      noteCloudSync();
+      write(cloudBaseKey(profile), cloudBaseOf(snapshot));
+    }
+  } catch {}
+  return false;
 }
 
 const appearanceDialog = document.querySelector('#appearance-dialog');

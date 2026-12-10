@@ -91,6 +91,9 @@ const {ipcRenderer} = require('electron');
 const leaveVideo = installVideoFullscreen(enabled => ipcRenderer.send('video-fullscreen',enabled));
 ipcRenderer.on('leave-video-fullscreen', leaveVideo);
 
+// Saved passwords: sites on https (or a server on this PC) only, the same rule main uses
+const passwordSite = location.protocol === 'https:'
+  || (location.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname));
 const editedPasswords = new WeakSet();
 window.addEventListener('input', event => {
   if (event.isTrusted && event.target instanceof HTMLInputElement && event.target.type === 'password') {
@@ -98,7 +101,7 @@ window.addEventListener('input', event => {
   }
 },true);
 window.addEventListener('submit', event => {
-  if (!event.isTrusted || !navigator.userActivation.isActive || location.protocol !== 'https:') return;
+  if (!event.isTrusted || !navigator.userActivation.isActive || !passwordSite) return;
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
   const action = event.submitter?.getAttribute('formaction') || form.action;
@@ -113,6 +116,135 @@ window.addEventListener('submit', event => {
     || fields.slice(0,fields.indexOf(password)).reverse().find(field => field.type === 'text' && field.value);
   ipcRenderer.send('password-submitted',{origin:location.origin,username:username?.value || '',password:password.value});
 },true);
+
+// Filling in saved passwords on a sign-in page. With one saved sign-in for the site, the
+// form is filled as soon as it appears. With several, clicking the username or password
+// field shows them in a small list to choose from. Only visible fields are filled, and a
+// field you've already typed into is left alone.
+function installPasswordFill() {
+  const filled = new WeakSet();
+  let saved;
+  const signIns = (fresh = false) => {
+    if (fresh || !saved) saved = ipcRenderer.invoke('passwords:for-page').catch(() => []);
+    return saved;
+  };
+  const shown = field => field.isConnected && !field.disabled && !field.readOnly
+    && field.getClientRects().length > 0 && getComputedStyle(field).visibility !== 'hidden';
+  const passwordFields = () => [...document.querySelectorAll('input[type=password]')]
+    .filter(field => shown(field) && !field.autocomplete.includes('new-password'));
+  function usernameFor(password) {
+    const scope = password.form ? [...password.form.elements] : [...document.querySelectorAll('input')];
+    const fields = scope.filter(field => field instanceof HTMLInputElement && shown(field));
+    return fields.find(field => field.autocomplete.split(/\s+/).includes('username'))
+      || fields.find(field => field.type === 'email')
+      || fields.slice(0,fields.indexOf(password)).reverse().find(field => ['text','email','tel'].includes(field.type));
+  }
+  // set the way typing would, so the site's own scripts (React and others) notice it
+  const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+  function put(field, value) {
+    valueSetter.call(field,value);
+    field.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+    field.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  function fill(password, signIn) {
+    const username = usernameFor(password);
+    if (username && signIn.username && username.value !== signIn.username) put(username,signIn.username);
+    put(password,signIn.password);
+    filled.add(password);
+  }
+
+  let scheduled;
+  async function fillPage() {
+    scheduled = undefined;
+    const empty = passwordFields().filter(field => !field.value && !filled.has(field) && !editedPasswords.has(field));
+    if (!empty.length) return;
+    const logins = await signIns();
+    for (const password of empty) {
+      if (password.value || filled.has(password) || editedPasswords.has(password)) continue;
+      const typed = usernameFor(password)?.value;
+      const choice = typed ? logins.find(login => login.username === typed)
+        : logins.length === 1 ? logins[0] : undefined;
+      if (choice) fill(password,choice);
+    }
+  }
+  const schedule = () => { scheduled ??= setTimeout(fillPage,400); };
+
+  // the small list of saved sign-ins under the field you clicked
+  let chooser;
+  function closeChooser() {
+    chooser?.host.remove();
+    chooser = undefined;
+  }
+  function passwordForField(field) {
+    if (field.type === 'password') return field;
+    return passwordFields().find(password => usernameFor(password) === field);
+  }
+  async function offerChoices(field) {
+    const password = passwordForField(field);
+    if (!password) return;
+    const logins = await signIns(true);
+    if (!logins.length || document.activeElement !== field) return;
+    closeChooser();
+    const host = document.createElement('nour-password-choices');
+    const shadow = host.attachShadow({mode:'closed'});
+    const styles = new CSSStyleSheet();
+    styles.replaceSync(`
+      :host{all:initial;position:fixed;z-index:2147483647}
+      div{display:grid;min-width:220px;max-width:360px;padding:4px;border-radius:10px;background:#f6f2e9;
+        border:1px solid #b8c7b9;box-shadow:0 8px 24px rgba(21,58,51,.25);font:14px system-ui,sans-serif;color:#153a33}
+      p{margin:4px 8px;font-size:12px;color:#4a645d}
+      button{all:unset;cursor:pointer;padding:8px 10px;border-radius:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      button:hover,button:focus-visible{background:#e1e9da}
+    `);
+    shadow.adoptedStyleSheets = [styles];
+    const box = document.createElement('div');
+    const label = document.createElement('p');
+    label.textContent = 'Saved passwords';
+    box.append(label);
+    for (const login of logins) {
+      const choice = document.createElement('button');
+      choice.textContent = '🔑 ' + (login.username || '(no username)');
+      // keeps the focus in the field while choosing
+      choice.addEventListener('pointerdown',event => event.preventDefault());
+      choice.addEventListener('click',event => {
+        if (!event.isTrusted) return;
+        fill(password,login);
+        closeChooser();
+      });
+      box.append(choice);
+    }
+    shadow.append(box);
+    const place = field.getBoundingClientRect();
+    host.style.setProperty('left',Math.max(4,Math.min(place.left,innerWidth - 230)) + 'px','important');
+    host.style.setProperty('top',Math.min(place.bottom + 4,innerHeight - 40) + 'px','important');
+    document.documentElement.append(host);
+    chooser = {host,field};
+  }
+
+  window.addEventListener('focusin',event => {
+    const field = event.target;
+    if (!event.isTrusted || !(field instanceof HTMLInputElement)) return;
+    if (chooser && chooser.field !== field) closeChooser();
+    if (!chooser && (field.type === 'password' || ['text','email','tel'].includes(field.type))) void offerChoices(field);
+  },true);
+  window.addEventListener('focusout',event => {
+    if (chooser && event.target === chooser.field) setTimeout(() => { if (document.activeElement !== chooser?.field) closeChooser(); },150);
+  },true);
+  window.addEventListener('input',event => { if (event.isTrusted && chooser) closeChooser(); },true);
+  window.addEventListener('keydown',event => { if (event.key === 'Escape' && chooser) closeChooser(); },true);
+  window.addEventListener('scroll',() => closeChooser(),true);
+  window.addEventListener('resize',() => closeChooser());
+
+  const observe = () => {
+    new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,attributes:true,
+      attributeFilter:['type','style','class','hidden']});
+    schedule();
+  };
+  if (document.documentElement) observe();
+  else document.addEventListener('DOMContentLoaded',observe,{once:true});
+  window.addEventListener('load',schedule);
+}
+if (passwordSite) installPasswordFill();
 
 function installYouTubeDownloadButton(onDownload,isVideoPage,onPlaying,onEnded) {
   const host = document.createElement('nour-player-download');

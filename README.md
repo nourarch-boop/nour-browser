@@ -18,9 +18,9 @@ Open **Nour Browser** from your application menu. The installer requires Bash, c
 
 ## Profiles and Google Drive
 
-Profiles save Favorites, folders, and appearance settings locally. To configure an optional Google Drive backup, enable the Drive API in your Google Cloud project and create a desktop OAuth client. Download its JSON file, open **Edit → Account → Select OAuth JSON** to import it (or save it manually as `~/.config/Nour Browser/google-drive-client.json`), and then click **Connect Google Drive**.
+Profiles save Favorites, folders, appearance settings, and passwords locally. To configure an optional Google Drive backup, enable the Drive API in your Google Cloud project and create a desktop OAuth client. Download its JSON file, open **Edit → Account → Select OAuth JSON** to import it (or save it manually as `~/.config/Nour Browser/google-drive-client.json`), and then click **Connect Google Drive**.
 
-Google OAuth configuration and local profile data stay outside this repository. The optional password vault uses a separate passphrase. Preserve that passphrase if you intend to restore its encrypted backup.
+Google OAuth configuration and local profile data stay outside this repository. Saved passwords are protected by the system's key store on each computer. With Google Drive connected, a profile's favorites, folders, appearance, and passwords sync with Drive every minute, so another computer connected with the same profile name gets them too. The Drive copy is kept in Drive's hidden app folder, which only your own OAuth client can read.
 
 ## Source
 

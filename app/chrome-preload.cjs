@@ -4,5 +4,6 @@ contextBridge.exposeInMainWorld('browser', {
   onTheme: callback => ipcRenderer.on('browser:chrome-theme', (_event,colors) => callback(colors)),
   onDownloads: callback => ipcRenderer.on('browser:downloads', (_event,data) => callback(data)),
   onNetworkSpeed: callback => ipcRenderer.on('browser:network-speed', (_event,speed) => callback(speed)),
-  onState: callback => ipcRenderer.on('browser:state', (_event, state) => callback(state))
+  onState: callback => ipcRenderer.on('browser:state', (_event, state) => callback(state)),
+  onFocusAddress: callback => ipcRenderer.on('browser:focus-address', () => callback())
 });

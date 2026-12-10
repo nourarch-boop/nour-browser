@@ -217,30 +217,40 @@ async function findBackup(profile, options = {}) {
   return (await request(drive + '/files?' + params, options)).files[0];
 }
 
+// returns the file's id and its new modifiedTime on Drive
 async function backup(snapshot, options = {}) {
   const existing = await findBackup(snapshot.profile, options);
   if (existing) {
-    await request(uploads + '/files/' + encodeURIComponent(existing.id) + '?uploadType=media&fields=id', {
+    return request(uploads + '/files/' + encodeURIComponent(existing.id) + '?uploadType=media&fields=id,modifiedTime', {
       ...options,
       method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(snapshot)
     });
-    return;
   }
   const boundary = randomBytes(20).toString('hex');
   const part = value => '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(value) + '\r\n';
   const body = part({name:filename(snapshot.profile),parents:['appDataFolder'],mimeType:'application/json'})
     + part(snapshot) + '--' + boundary + '--\r\n';
-  await request(uploads + '/files?uploadType=multipart&fields=id', {
+  return request(uploads + '/files?uploadType=multipart&fields=id,modifiedTime', {
     ...options,
     method:'POST',headers:{'Content-Type':'multipart/related; boundary=' + boundary},body
   });
 }
 
-async function restore(profile, optional = false) {
-  const file = await findBackup(profile);
+async function restore(profile, optional = false, options = {}) {
+  const file = await findBackup(profile, options);
   if (!file && optional) return null;
   if (!file) throw new Error('No Google Drive backup was found for this profile name.');
-  return request(drive + '/files/' + encodeURIComponent(file.id) + '?alt=media');
+  return request(drive + '/files/' + encodeURIComponent(file.id) + '?alt=media', options);
+}
+
+// For the every-minute sync: the backup's last change time, and its contents only when
+// that time differs from the one already seen (so an unchanged backup isn't downloaded).
+async function pullIfChanged(profile, knownTime, options = {}) {
+  const file = await findBackup(profile, options);
+  if (!file) return {exists:false};
+  if (file.modifiedTime === knownTime) return {exists:true, modifiedTime:file.modifiedTime};
+  const snapshot = await request(drive + '/files/' + encodeURIComponent(file.id) + '?alt=media', options);
+  return {exists:true, modifiedTime:file.modifiedTime, snapshot};
 }
 
 async function restoreLatest() {
@@ -257,7 +267,8 @@ async function restoreLatest() {
       const data = await request(drive + '/files/' + encodeURIComponent(file.id) + '?alt=media');
       if (data?.version === 1 && typeof data.profile === 'string' && data.profile.trim()
           && data.profile.trim().toLowerCase() !== 'guest'
-          && !data.profile.startsWith('password-vault\n') && Array.isArray(data.favorites)) {
+          && !data.profile.startsWith('password-vault\n') && !data.profile.startsWith('passwords\n')
+          && Array.isArray(data.favorites)) {
         return data;
       }
     } catch {}
@@ -266,8 +277,14 @@ async function restoreLatest() {
 }
 
 module.exports = {
-  authorize,backup,restore,restoreLatest,hasConfig,importConfig,parseClientConfig,canAutoSync,
+  authorize,backup,restore,restoreLatest,pullIfChanged,hasConfig,importConfig,parseClientConfig,canAutoSync,
+  backupTime:async (profile,options = {}) => (await findBackup(profile,options))?.modifiedTime ?? null,
   isConnected:() => credential?.expires > Date.now() || Boolean(credential?.refreshToken),
-  backupVault:(profile,envelope,options) => backup({...envelope,profile:'password-vault\n'+profile},options),
-  restoreVault:profile => restore('password-vault\n'+profile,true)
+  // A profile's saved passwords: their own file beside the profile's backup, in the same
+  // hidden app folder that only Nour Browser (your own OAuth client) can open.
+  backupPasswords:(profile,list,options) => backup({...list,profile:'passwords\n'+profile},options),
+  restorePasswords:async (profile,options = {}) => {
+    const file = await findBackup('passwords\n'+profile,options);
+    return file ? request(drive + '/files/' + encodeURIComponent(file.id) + '?alt=media',options) : null;
+  }
 };

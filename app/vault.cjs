@@ -79,7 +79,15 @@ function vaultStore(root) {
     write: (profile,envelope) => writeAt(file(profile),envelope),
     readPending: profile => readAt(file(profile,'.cloud.json')),
     writePending: (profile,envelope) => writeAt(file(profile,'.cloud.json'),envelope),
-    clearPending: profile => rm(file(profile,'.cloud.json'),{force:true})
+    clearPending: profile => rm(file(profile,'.cloud.json'),{force:true}),
+    // after its passwords moved to the new store, the old vault is kept, renamed, as a backup
+    retire: async profile => {
+      for (const suffix of ['.json','.cloud.json']) {
+        await rename(file(profile,suffix),file(profile,suffix + '.moved')).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+      }
+    }
   };
 }
 module.exports = {vaultStore,isEnvelope,encrypt,decrypt};

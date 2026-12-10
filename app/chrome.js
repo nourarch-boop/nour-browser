@@ -51,6 +51,11 @@ window.browser.onState(({tabs, active, url, back, forward, saved}) => {
   bookmark.title = saved ? 'Saved to Favorites' : 'Add to Favorites (Ctrl+B)';
   bookmark.setAttribute('aria-label', bookmark.title);
 });
+// a new tab: the cursor waits in the address bar (any text in it is selected, so typing replaces it)
+window.browser.onFocusAddress?.(() => {
+  address.focus();
+  address.select();
+});
 document.querySelector('#address-bar').onsubmit = event => {
   event.preventDefault();
   window.browser.action('navigate', address.value);
