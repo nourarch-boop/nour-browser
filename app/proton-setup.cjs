@@ -4,8 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 
-const downloads = 'https://account.protonvpn.com/downloads';
-const accountOrigins = new Set(['https://account.protonvpn.com','https://account.proton.me']);
+const downloads = ['https://account.proton.me/vpn/downloads','https://account.protonvpn.com/downloads'];
+const accountOrigins = new Set(downloads.map(url=>new URL(url).origin));
+const retryable = new Set([
+  'ERR_CONNECTION_RESET','ERR_CONNECTION_CLOSED','ERR_CONNECTION_REFUSED',
+  'ERR_NAME_NOT_RESOLVED','ERR_TIMED_OUT','ERR_CONNECTION_TIMED_OUT','ERR_ADDRESS_UNREACHABLE'
+]);
 const limit = 32768;
 function isAccount(url, blob = false) {
   try {
@@ -58,9 +62,13 @@ function openProtonSetup({code,dir,parent,onFinish}) {
   win.on('page-title-updated',event=>event.preventDefault());
   const contents=win.webContents;
   contents.setWindowOpenHandler(()=>({action:'deny'}));
+  let blocked=false;
   for (const event of ['will-navigate','will-redirect']) {
     contents.on(event,(e,url,_inPage,main)=>{
-      if (main !== false && e.isMainFrame !== false && !isAccount(e.url || url)) e.preventDefault();
+      if (main !== false && e.isMainFrame !== false && !isAccount(e.url || url)) {
+        blocked=true;
+        e.preventDefault();
+      }
     });
   }
   let finished=false, active;
@@ -111,9 +119,24 @@ function openProtonSetup({code,dir,parent,onFinish}) {
   isolated.on('will-download',receive);
   win.once('closed',()=>finish());
   contents.on('render-process-gone',()=>finish('The Proton window stopped. Start setup again.'));
-  win.loadURL(downloads).catch(error=>{
-    if (error.code!=='ERR_ABORTED') finish('Could not load the Proton account page. Check your connection and retry.');
-  });
+  // Retry only the initial page load. Never replay a sign-in, follow an
+  // untrusted redirect, or relax certificate checks to reach another host.
+  async function loadAccount() {
+    for (const url of downloads) {
+      try {
+        await win.loadURL(url);
+        return;
+      } catch (error) {
+        if (finished || win.isDestroyed() || active) return;
+        if (blocked) return finish('Proton setup stopped at an unexpected redirect. Use Advanced to import a .conf file.');
+        const reason = /^ERR_[A-Z0-9_]{1,60}$/.test(error?.code) ? error.code : 'ERR_FAILED';
+        if (reason==='ERR_ABORTED') return; // An in-page navigation can supersede the original load.
+        if (url===downloads[0] && retryable.has(reason)) continue;
+        return finish('Could not open Proton ('+reason+'). Retry or use Advanced to import a .conf file.');
+      }
+    }
+  }
+  void loadAccount();
   return {code,focus(){
     if (!win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   },close:()=>finish()};
