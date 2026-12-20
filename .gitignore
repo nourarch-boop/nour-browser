@@ -6,3 +6,9 @@ app/tools/
 google-drive-client.json
 password-vaults/
 downloads.json
+
+# Local VPN setup and device credentials
+web-vpn/
+*.wg
+*.conf
+*.pending

@@ -6,6 +6,22 @@ Nour Browser is an experimental desktop browser for Linux and Windows with a cus
 
 Download the Windows ZIP from [Releases](https://github.com/nourarch-boop/nour-browser/releases), extract the entire archive, and open **Nour Browser.exe**. See **Windows.txt** in the archive for FFmpeg setup and Google Drive backup configuration.
 
+## Browser VPN on Windows
+
+First build the Windows tab helper from the repository root with the Go version specified by `native/tabvpn/go.mod`. Include the resulting helper and notices when packaging the Electron 45.6 app. Pre-existing release ZIPs may lack the helper or VPN UI.
+
+```powershell
+New-Item -ItemType Directory -Force -Path app/tools
+go -C native/tabvpn test ./...
+go -C native/tabvpn build -trimpath -o ../../app/tools/nour-wireguard.exe .
+Copy-Item native/tabvpn/LICENSES.txt app/tools/VPN-LICENSES.txt
+node --test tests/vpn-quick.test.cjs tests/proton-setup.test.cjs
+```
+
+Open **VPN** and choose a country. **Set up with Proton VPN** opens an isolated account window. Follow [Proton's WireGuard steps](https://protonvpn.com/support/wireguard-configurations) for the same country. When you select **Download**, the window accepts the configuration, removes the temporary download, protects the profile using Electron safeStorage, and connects. Credentials and profiles stay out of Drive sync. Advanced retains manual import for a single-peer WireGuard configuration with an IPv4 server address, IPv4 VPN DNS and a default IPv4 route.
+
+Use the shield to reconnect when off. Right-click it or press **Ctrl+Shift+U** to switch servers or turn off the VPN. A connection left on is retried at startup. New web requests are blocked while verifying, on tunnel failure or if the Cloudflare country check fails. The check runs at connection and about every three minutes afterward. Only the browser's remote web-tab session uses the VPN. The setup window, system, external downloads and Drive sync use their normal connections.
+
 ## Install on Linux x64
 
 Download the Linux installer archive from [Releases](https://github.com/nourarch-boop/nour-browser/releases), extract it, and run the installer from the extracted directory.

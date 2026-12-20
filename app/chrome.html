@@ -32,6 +32,11 @@ button:disabled{opacity:.45;cursor:default}
 #downloads-count{font-size:10px;vertical-align:top}
 #network-status{position:fixed;inset:auto 0 0;height:32px;display:flex;align-items:center;justify-content:flex-end;gap:18px;padding:0 14px;background:var(--soft);border-top:1px solid var(--line);font-size:12px}
 #network-status output{display:inline-block;min-width:75px;text-align:right;font-variant-numeric:tabular-nums;font-weight:650}
+#address-bar #vpn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);height:30px;padding:0 9px;color:var(--ink);font:650 12px system-ui}
+#address-bar #vpn[data-state="connected"]{background:#185944;color:#fff;border-color:#185944}
+#address-bar #vpn[data-state="blocked"]{background:#8a3526;color:white}
+#address-bar #vpn[data-state="connecting"]{background:#f7e6b9;color:#704916}
+@media(max-width:610px){#vpn span{display:none}#address-bar #vpn{padding:0 6px;min-width:28px}}
 </style>
 <nav id="tabs" aria-label="Tabs"><img class="browser-logo" src="nour-browser.png" alt="Nour Browser"><div id="tab-list"></div><button id="new-tab" type="button" aria-label="New tab" title="New tab (Ctrl+T)">+</button></nav>
 <form id="address-bar">
@@ -40,6 +45,7 @@ button:disabled{opacity:.45;cursor:default}
 <button type="button" id="home" aria-label="Home">⌂</button>
 <input id="address" aria-label="Address bar" placeholder="Search Google or enter a website" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-suggestions" spellcheck="false">
 <button type="button" id="bookmark" aria-label="Add to Favorites" title="Add to Favorites (Ctrl+B)" aria-pressed="false">☆</button>
+<button type="button" id="vpn" hidden aria-label="Browser VPN" title="Browser VPN (Ctrl+Shift+U)"><svg width="16" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3.5 5.5V11c0 5 4.5 9.3 8.5 11 4-1.7 8.5-6 8.5-11V5.5Z"/><path d="M9 12h6M12 9v6"/></svg><span>VPN</span></button>
 <button type="button" id="downloads-toggle" aria-label="Downloads" aria-expanded="false" title="Downloads (Ctrl+J)">↓<sup id="downloads-count"></sup></button>
 <button type="button" id="quit-browser" aria-label="Quit Nour Browser" title="Quit Nour Browser (Ctrl+Q)">×</button>
 </form>

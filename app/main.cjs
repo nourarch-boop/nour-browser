@@ -12,6 +12,13 @@ const {fileURLToPath} = require('node:url');
 const {readFileSync} = require('node:fs');
 
 app.setName('Nour Browser');
+const windowsVPN = process.platform === 'win32';
+let vpn;
+if (windowsVPN) {
+  app.commandLine.appendSwitch('force-webrtc-ip-handling-policy','disable_non_proxied_udp');
+  app.commandLine.appendSwitch('disable-quic');
+  app.commandLine.appendSwitch('dns-prefetch-disable');
+}
 const smokeTest = process.argv.includes('--smoke-test');
 const testWindowMode = process.argv.includes('--test-window-mode');
 let browserFullscreen = false;
@@ -23,11 +30,12 @@ const secondCopy = !smokeTest && !app.requestSingleInstanceLock();
 if (secondCopy) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event,argv) => {
     if (!window || window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
+    if (argv.includes('--vpn')) vpn?.show();
   });
 }
 const appIcon = path.join(__dirname,'nour-browser.png');
@@ -714,6 +722,7 @@ function createWindow() {
   });
   window.on('resize',layout);
   window.on('closed',() => {
+    vpn?.stop();
     stopNetworkSpeed();
     downloads.stopExternal();
     for (const entry of youtubeResolutions.values()) entry.controller?.abort();
@@ -1140,6 +1149,7 @@ ipcMain.on('browser:action', (event, action, value) => {
   }
   if (action === 'ready') {
     chromeReady = true;
+    vpn?.publish();
     if (addressFocusPending) {
       addressFocusPending = false;
       focusAddressBar();
@@ -1148,6 +1158,8 @@ ipcMain.on('browser:action', (event, action, value) => {
     downloads.refresh();
     if (chromeColors) window.webContents.send('browser:chrome-theme',chromeColors);
   }
+  if (action === 'vpn') vpn?.show();
+  if (action === 'vpn:quick') void vpn?.quickConnect();
   if (action === 'address:suggest' && typeof value?.query === 'string'
       && value.query.length <= 4096 && Number.isSafeInteger(value.id)) {
     const {id,query} = value;
@@ -1184,6 +1196,10 @@ app.whenReady().then(async () => {
     });
   }
   const webSession = session.fromPartition('persist:nour-web');
+  if (windowsVPN) {
+    vpn = require('./vpn.cjs').installVPN({session:webSession,owner:()=>window,openTab:url=>newTab(url)});
+    await vpn.restore();
+  }
   downloads = downloadManager(data => {
     downloadsState = data;
     publishDownloads();
@@ -1215,6 +1231,7 @@ app.whenReady().then(async () => {
     ]},
     {role:'editMenu'},
     {label:'View',submenu:[
+      ...(vpn ? [{id:'view-vpn',label:'Browser VPN…',accelerator:'Ctrl+Shift+U',click:()=>vpn.show()}] : []),
       {label:'Downloads',accelerator:'Ctrl+J',click:() => toggleDownloads().catch(console.error)},
       {id:'toggle-browser-fullscreen',label:'Toggle Fullscreen',accelerator:'F11',click:toggleBrowserFullscreen}
     ]},
@@ -1227,7 +1244,10 @@ app.whenReady().then(async () => {
     ]}
   ]));
   await createWindow();
-  if (!smokeTest) return;
+  if (!smokeTest) {
+    if (process.argv.includes('--vpn')) vpn?.show();
+    return;
+  }
   const assert = require('node:assert/strict');
   const firstHome = activeTab;
   await home.webContents.executeJavaScript("query.value = 'existing search draft'");

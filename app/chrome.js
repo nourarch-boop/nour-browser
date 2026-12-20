@@ -157,4 +157,17 @@ document.querySelector('#address-bar').onsubmit = event => {
 for (const [id, action] of [['new-tab','new'],['back','back'],['forward','forward'],['home','home'],['bookmark','bookmark'],['quit-browser','quit']]) {
   document.getElementById(id).onclick = () => window.browser.action(action);
 }
+const shield=document.getElementById('vpn');
+shield.onclick=()=>window.browser.action('vpn:quick');
+shield.oncontextmenu=event=>{event.preventDefault();window.browser.action('vpn');};
+window.browser.onVPN(({phase,exit,quick,setup})=>{
+  shield.hidden=false;
+  shield.dataset.state=phase;
+  shield.querySelector('span').textContent=phase==='connected'?exit:phase==='blocked'?'Blocked':phase==='connecting'?'…':'VPN';
+  const action=setup?'Return to Proton setup':phase==='off'&&quick?'Connect to '+quick:
+    phase==='connected'?'Connected to '+exit:phase==='blocked'?'Web tabs blocked':phase==='connecting'?'Connecting':'Set up browser VPN';
+  shield.title=action+' · Right-click or press Ctrl+Shift+U for VPN settings';
+  shield.setAttribute('aria-label',shield.title);
+});
+
 window.browser.action('ready');
