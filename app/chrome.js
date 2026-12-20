@@ -6,6 +6,8 @@ window.browser.onDownloads(({open,running}) => {
   downloadsToggle.setAttribute('aria-expanded',String(open));
   document.querySelector('#downloads-count').textContent = running || '';
 });
+const torrentsButton = document.getElementById('torrents');
+torrentsButton.onclick = () => window.browser.action('torrents');
 downloadsToggle.onclick = () => window.browser.action('download:toggle');
 const downloadSpeed = document.querySelector('#download-speed');
 const uploadSpeed = document.querySelector('#upload-speed');
@@ -103,7 +105,8 @@ address.addEventListener('blur',() => {
 window.addEventListener('blur',closeSuggestions);
 let displayedTab;
 let displayedAddress;
-window.browser.onState(({tabs, active, url, back, forward, saved}) => {
+window.browser.onState(({tabs, active, url, back, forward, saved, torrentsAvailable}) => {
+  torrentsButton.hidden = !torrentsAvailable;
   tabList.replaceChildren();
   for (const tab of tabs) {
     const group = document.createElement('div');

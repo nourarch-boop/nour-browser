@@ -6,6 +6,12 @@ Nour Browser is an experimental desktop browser for Linux and Windows with a cus
 
 Download the Windows ZIP from [Releases](https://github.com/nourarch-boop/nour-browser/releases), extract the entire archive, and open **Nour Browser.exe**. See **Windows.txt** in the archive for FFmpeg setup and Google Drive backup configuration.
 
+## Torrent support on Windows
+
+For a Windows package with torrent support, put the embeddable x64 Python 3.13.17 distribution in `app/tools/torrent`. Install the Windows x64 `libtorrent==2.1.3` wheel into that same directory and include both projects' license files. The browser enables the torrent controls when the worker interpreter is present. Keep the runtime out of version control.
+
+Use **Ctrl+O** to open a local torrent or **Ctrl+Shift+J** to open the torrent panel. A magnet link can also be pasted into the address bar. Select the destination and files before starting. **Ctrl+J** opens Downloads with progress and a link back to the details. Private trackers may require the original torrent file to obtain metadata. The worker uses a separate network connection outside the browser's tab VPN.
+
 ## Browser VPN on Windows
 
 First build the Windows tab helper from the repository root with the Go version specified by `native/tabvpn/go.mod`. Include the resulting helper and notices when packaging the Electron 45.6 app. Pre-existing release ZIPs may lack the helper or VPN UI.

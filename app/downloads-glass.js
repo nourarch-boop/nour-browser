@@ -30,7 +30,7 @@ window.browser.onDownloads(({open,pinned,entries}) => {
     type.className = 'file-type';
     type.setAttribute('aria-hidden','true');
     const extension = entry.name.split('.').at(-1);
-    type.textContent = /^[a-z0-9]{1,4}$/i.test(extension) && entry.name.includes('.') ? extension.toUpperCase() : 'FILE';
+    type.textContent = entry.torrent ? 'BT' : /^[a-z0-9]{1,4}$/i.test(extension) && entry.name.includes('.') ? extension.toUpperCase() : 'FILE';
     listItem.append(type);
     const detail = document.createElement('div');
     detail.className = 'download-detail';
@@ -59,6 +59,7 @@ window.browser.onDownloads(({open,pinned,entries}) => {
     actions.className = 'download-actions';
     const buttons = entry.state === 'completed' ? [['open','Open'],['folder','Show in folder']]
       : ongoing ? [
+        ...(entry.torrent ? [['details','Details']] : []),
         ...(entry.state === 'progressing' && entry.pausable !== false ? [['pause','Pause']] : entry.resumable ? [['resume','Resume']] : []),
         ['cancel','Cancel']
       ] : [];

@@ -3,7 +3,7 @@ const {randomUUID} = require('node:crypto');
 const {readFileSync,writeFileSync,renameSync} = require('node:fs');
 const path = require('node:path');
 
-function downloadManager(onChange,{testDirectory} = {}) {
+function downloadManager(onChange,{testDirectory,openTorrent} = {}) {
   const stateFile = path.join(app.getPath('userData'),'downloads.json');
   const active = new Map();
   let history = [];
@@ -63,11 +63,11 @@ function downloadManager(onChange,{testDirectory} = {}) {
     });
     refresh();
   }
-  function startExternal(name,run,{showPanel = false} = {}) {
+  function startExternal(name,run,{showPanel = false,torrent=false,details,onId} = {}) {
     const id = randomUUID();
-    const entry = {id,name,state:'progressing',received:0,total:0,pausable:false};
+    const entry = {id,name,state:'progressing',received:0,total:0,pausable:false,torrent};
     const controller = new AbortController();
-    active.set(id,{entry,cancel:() => controller.abort()});
+    active.set(id,{entry,details,cancel:() => controller.abort()});
     if (showPanel) panelOpen = true;
     refresh();
     void run({
@@ -89,6 +89,7 @@ function downloadManager(onChange,{testDirectory} = {}) {
       persist();
       refresh();
     });
+    onId?.(id);
   }
   function stopExternal() {
     for (const download of active.values()) download.cancel?.();
@@ -100,6 +101,7 @@ function downloadManager(onChange,{testDirectory} = {}) {
     const download = active.get(id);
     if (download) {
       const {item,entry} = download;
+      if (type === 'details') download.details?.();
       if (item && type === 'pause' && entry.state === 'progressing') {
         item.pause();
         entry.state = 'paused';
@@ -118,6 +120,7 @@ function downloadManager(onChange,{testDirectory} = {}) {
     if (completed?.path) {
       if (type === 'folder') shell.showItemInFolder(completed.path);
       if (type === 'open') {
+        if (openTorrent && !completed.torrent && /\.torrent$/i.test(completed.path)) return openTorrent(completed.path);
         const failure = await shell.openPath(completed.path);
         if (failure) completed.notice = 'The downloaded file could not be opened.';
       }

@@ -388,3 +388,12 @@ if (location.protocol === 'https:' && ['youtube.com','www.youtube.com','m.youtub
   () => ipcRenderer.send('youtube:video-playing'),
   address => ipcRenderer.send('youtube:video-ended',address));
 }
+
+window.addEventListener('click', event => {
+  if (!event.isTrusted || event.button !== 0) return;
+  const link = event.composedPath().find(node => node instanceof HTMLAnchorElement);
+  if (link && /^magnet:\?/i.test(link.href)) {
+    event.preventDefault();
+    ipcRenderer.send('torrent:magnet-link',link.href);
+  }
+},true);

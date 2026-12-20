@@ -7,6 +7,12 @@ const {passwordStore,passwordOrigin} = require('./passwords.cjs');
 const {watchNetworkSpeed} = require('./network-speed.cjs');
 const {downloadManager} = require('./downloads.cjs');
 const youtube = require('./youtube-download.cjs');
+const {installTorrents,isTorrent,isMagnet} = require('./torrents.cjs');
+let torrents;
+function torrentURL(value) {
+  try { return Boolean(torrents && webAddress(value) && isTorrent(new URL(value).pathname)); }
+  catch { return false; }
+}
 const {selectionSearches} = require('./selection-search.cjs');
 const {fileURLToPath} = require('node:url');
 const {readFileSync} = require('node:fs');
@@ -35,6 +41,7 @@ if (secondCopy) {
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
+    torrents?.openArgument(argv);
     if (argv.includes('--vpn')) vpn?.show();
   });
 }
@@ -155,7 +162,7 @@ async function publishState() {
   const navigation = tab.view?.webContents.navigationHistory;
   window.webContents.send('browser:state', {
     tabs:tabs.map(item => ({id:item.id, title:item.atHome ? 'Home' : item.title || item.pending || 'Loading…'})),
-    active:tab.id, url, saved,
+    active:tab.id, url, saved, torrentsAvailable:Boolean(torrents),
     back:!tab.atHome && Boolean(tab.view),
     forward:tab.atHome ? Boolean(tab.view) : Boolean(navigation?.canGoForward())
   });
@@ -535,6 +542,9 @@ async function showPageContextMenu(contents, params) {
   const theme = await home.webContents.executeJavaScript('desktopThemeMenu()');
   if (!canShowContextMenu(contents)) return;
   const items = [];
+  if (torrents && isMagnet(params.linkURL)) {
+    items.push({label:'Open Magnet in Torrents',click:() => torrents?.offerMagnet(params.linkURL)},{type:'separator'});
+  }
   const link = webAddress(params.linkURL);
   if (link) {
     items.push({label:'Open Link in New Tab',click:() => newTab(link)},{type:'separator'});
@@ -622,12 +632,19 @@ function createWebView(tab) {
     }
   });
   contents.setWindowOpenHandler(({url}) => {
-    if (webAddress(url)) setImmediate(() => newTab(url));
+    if (torrents?.offerMagnet(url,true)) return {action:'deny'};
+    if (torrentURL(url)) setImmediate(() => {if (!contents.isDestroyed()) contents.downloadURL(url);});
+    else if (webAddress(url)) setImmediate(() => newTab(url));
     return {action:'deny'};
   });
   for (const name of ['will-navigate','will-redirect']) {
     contents.on(name, (event, url) => {
-      if (!webAddress(event.url || url)) event.preventDefault();
+      const address = event.url || url;
+      if (torrents?.offerMagnet(address,true) || !webAddress(address)) event.preventDefault();
+      else if (name === 'will-navigate' && torrentURL(address)) {
+        event.preventDefault();
+        contents.downloadURL(address);
+      }
     });
   }
   const recordVisit = () => {
@@ -654,6 +671,10 @@ function createWebView(tab) {
 }
 function navigate(tab, url) {
   if (!tab || !webAddress(url)) return;
+  if (torrentURL(url)) {
+    (tab.view?.webContents || home.webContents).downloadURL(url);
+    return;
+  }
   tab.view ??= createWebView(tab);
   tab.atHome = false;
   tab.pending = url;
@@ -721,9 +742,16 @@ function createWindow() {
     if (!window.isDestroyed()) window.webContents.send('browser:network-speed',speed);
   });
   window.on('resize',layout);
+  window.on('close',event => {
+    if (torrents?.active() && dialog.showMessageBoxSync(window,{
+      type:'question',title:'Active torrents',message:'Stop your torrent downloads and quit?',
+      detail:'Partial files will stay in the download folder.',buttons:['Keep downloading','Stop and quit'],
+      defaultId:0,cancelId:0}) === 0) event.preventDefault();
+  });
   window.on('closed',() => {
-    vpn?.stop();
     stopNetworkSpeed();
+    vpn?.stop();
+    torrents?.shutdown();
     downloads.stopExternal();
     for (const entry of youtubeResolutions.values()) entry.controller?.abort();
     home.webContents.close();
@@ -1115,6 +1143,10 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
   }
 });
 
+ipcMain.on('torrent:magnet-link',(event,url) => {
+  if (event.sender === activeTab?.view?.webContents && event.senderFrame === event.sender.mainFrame)
+    torrents?.offerMagnet(url,true);
+});
 ipcMain.on('browser:action', (event, action, value) => {
   const onCard = event.sender === downloadsView?.webContents;
   if (!onCard && event.sender !== window?.webContents) return;
@@ -1140,7 +1172,7 @@ ipcMain.on('browser:action', (event, action, value) => {
       layout();
       downloadsPosition = downloadsView.getBounds();
     }
-    if (typeof action === 'string' && /^download:(hide|clear|open|folder|pause|resume|cancel)$/.test(action)) {
+    if (typeof action === 'string' && /^download:(hide|clear|open|folder|pause|resume|cancel|details)$/.test(action)) {
       downloads.action(action.slice('download:'.length),value).then(() => {
         if (action === 'download:hide') attachedView?.webContents.focus();
       }).catch(console.error);
@@ -1160,6 +1192,7 @@ ipcMain.on('browser:action', (event, action, value) => {
   }
   if (action === 'vpn') vpn?.show();
   if (action === 'vpn:quick') void vpn?.quickConnect();
+  if (action === 'torrents') torrents?.present();
   if (action === 'address:suggest' && typeof value?.query === 'string'
       && value.query.length <= 4096 && Number.isSafeInteger(value.id)) {
     const {id,query} = value;
@@ -1181,7 +1214,7 @@ ipcMain.on('browser:action', (event, action, value) => {
   if (action === 'new') newTab();
   if (action === 'select') selectTab(tabs.find(tab => tab.id === value));
   if (action === 'close') closeTab(tabs.find(tab => tab.id === value));
-  if (action === 'navigate' && typeof value === 'string') navigate(activeTab, searchAddress(value));
+  if (action === 'navigate' && typeof value === 'string' && !torrents?.offerMagnet(value)) navigate(activeTab, searchAddress(value));
   if (['back','forward','home'].includes(action)) pageHistory(action);
   if (action === 'bookmark') bookmark().catch(console.error);
 });
@@ -1200,12 +1233,19 @@ app.whenReady().then(async () => {
     vpn = require('./vpn.cjs').installVPN({session:webSession,owner:()=>window,openTab:url=>newTab(url)});
     await vpn.restore();
   }
+  const hasTorrentWorker = process.platform === 'win32' && require('node:fs').existsSync(path.join(__dirname,'tools','torrent','python.exe'));
   downloads = downloadManager(data => {
     downloadsState = data;
     publishDownloads();
-  },{testDirectory:smokeTest ? path.join(app.getPath('userData'),'test-downloads') : undefined});
-  webSession.on('will-download',downloads.start);
-  session.defaultSession.on('will-download',downloads.start);
+  },{openTorrent:hasTorrentWorker ? file => torrents.addFile(file) : undefined,testDirectory:smokeTest ? path.join(app.getPath('userData'),'test-downloads') : undefined});
+  if (hasTorrentWorker) {
+    torrents = installTorrents({owner:() => window,downloads});
+  }
+  const incoming = (event,item) => {
+    if (!torrents?.intercept(event,item)) downloads.start(event,item);
+  };
+  webSession.on('will-download',incoming);
+  session.defaultSession.on('will-download',incoming);
   // Honest identity: Electron's own user agent ("... NourBrowser/0.27.3 Chrome/x Electron/x
   // Safari/537.36") is kept as it is. Removing "Electron/x" made sites like Cloudflare see a
   // browser claiming to be Chrome that doesn't behave like Chrome, which they treat as a bot.
@@ -1226,12 +1266,14 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'File',submenu:[
       {label:'New Tab',accelerator:'Ctrl+T',click:() => newTab()},
+      ...(torrents ? [{id:'open-torrent',label:'Open Torrent File…',accelerator:'Ctrl+O',click:() => torrents.present({browse:true})}] : []),
       {label:'Close Tab',accelerator:'Ctrl+W',click:() => closeTab(activeTab)},
       {label:'Quit Nour Browser',accelerator:'Ctrl+Q',click:() => window.close()}
     ]},
     {role:'editMenu'},
     {label:'View',submenu:[
       ...(vpn ? [{id:'view-vpn',label:'Browser VPN…',accelerator:'Ctrl+Shift+U',click:()=>vpn.show()}] : []),
+      ...(torrents ? [{id:'view-torrents',label:'Torrents',accelerator:'Ctrl+Shift+J',click:() => torrents.present()}] : []),
       {label:'Downloads',accelerator:'Ctrl+J',click:() => toggleDownloads().catch(console.error)},
       {id:'toggle-browser-fullscreen',label:'Toggle Fullscreen',accelerator:'F11',click:toggleBrowserFullscreen}
     ]},
@@ -1245,6 +1287,7 @@ app.whenReady().then(async () => {
   ]));
   await createWindow();
   if (!smokeTest) {
+    torrents?.openArgument(process.argv);
     if (process.argv.includes('--vpn')) vpn?.show();
     return;
   }
