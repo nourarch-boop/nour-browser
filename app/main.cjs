@@ -62,6 +62,7 @@ let downloadsPinned = false;
 let youtubePicker;
 let websiteStylesheet = '';
 let chromeColors;
+let addressSuggestionHeight = 0;
 const websiteFonts = {
   system:'system-ui,sans-serif',
   notoSans:'"Noto Sans","Noto Sans Arabic",system-ui,sans-serif',
@@ -207,7 +208,7 @@ function layout() {
   if (!attachedView) return;
   const {width, height} = window.getContentBounds();
   placeFullscreenHint();
-  const top = activeTab?.videoFullscreen && !activeTab.atHome ? 0 : 86;
+  const top = activeTab?.videoFullscreen && !activeTab.atHome ? 0 : 86 + addressSuggestionHeight;
   const bottom = top === 0 ? 0 : 32;
   attachedView.setBounds({x:0,y:top,width,height:Math.max(0,height-top-bottom)});
   if (!downloadsView) return;
@@ -242,7 +243,10 @@ async function toggleDownloads() {
 }
 function selectTab(tab, focus = true) {
   if (!tab) return;
-  if (tab !== activeTab) hideUnpinnedDownloads();
+  if (tab !== activeTab) {
+    hideUnpinnedDownloads();
+    if (addressSuggestionHeight) { addressSuggestionHeight = 0; layout(); }
+  }
   // the "Save password?" card belongs to the page you signed in on
   if (passwordBubble && (passwordBubble.tab !== tab || tab.atHome)) closePasswordBubble();
   if (activeTab && (tab !== activeTab || tab.atHome) && activeTab.videoFullscreen) {
@@ -618,6 +622,16 @@ function createWebView(tab) {
       if (!webAddress(event.url || url)) event.preventDefault();
     });
   }
+  const recordVisit = () => {
+    const url = webAddress(contents.getURL());
+    if (!url) return;
+    const args = [contents.getTitle(),url].map(value => JSON.stringify(value)).join(',');
+    homeReady.then(() => home.webContents.executeJavaScript('desktopRecordHistory(' + args + ')')).catch(() => {});
+  };
+  contents.on('did-finish-load', recordVisit);
+  contents.on('did-navigate-in-page', (_event,_url,mainFrame) => {
+    if (mainFrame) recordVisit();
+  });
   contents.on('page-title-updated', (_event,title) => {
     tab.title = title;
     void publishState();
@@ -1133,6 +1147,22 @@ ipcMain.on('browser:action', (event, action, value) => {
     void publishState();
     downloads.refresh();
     if (chromeColors) window.webContents.send('browser:chrome-theme',chromeColors);
+  }
+  if (action === 'address:suggest' && typeof value?.query === 'string'
+      && value.query.length <= 4096 && Number.isSafeInteger(value.id)) {
+    const {id,query} = value;
+    const sender = event.sender;
+    homeReady.then(() => home.webContents.executeJavaScript(
+      'desktopAddressSuggestions(' + JSON.stringify(query) + ')'
+    )).then(entries => {
+      if (!sender.isDestroyed()) sender.send('browser:address-suggestions',{id,entries});
+    }).catch(() => {
+      if (!sender.isDestroyed()) sender.send('browser:address-suggestions',{id,entries:[]});
+    });
+  }
+  if (action === 'address:height' && Number.isFinite(value)) {
+    addressSuggestionHeight = Math.max(0,Math.min(270,Math.round(value)));
+    layout();
   }
   if (action === 'download:toggle') toggleDownloads().catch(console.error);
   if (action === 'quit') window.close();

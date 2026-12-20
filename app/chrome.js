@@ -16,6 +16,91 @@ window.browser.onNetworkSpeed(speed => {
 const tabList = document.querySelector('#tab-list');
 const address = document.querySelector('#address');
 const bookmark = document.querySelector('#bookmark');
+const suggestions = document.querySelector('#address-suggestions');
+let requestId = 0;
+let matches = [];
+let selected = -1;
+let editingAddress = false;
+function closeSuggestions() {
+  const wasOpen = !suggestions.hidden;
+  requestId++;
+  matches = [];
+  selected = -1;
+  suggestions.hidden = true;
+  suggestions.replaceChildren();
+  address.setAttribute('aria-expanded','false');
+  address.removeAttribute('aria-activedescendant');
+  if (wasOpen) window.browser.action('address:height',0);
+}
+function chooseSuggestion(index) {
+  const match = matches[index];
+  if (!match) return;
+  address.value = match.url;
+  closeSuggestions();
+  window.browser.action('navigate',match.url);
+  address.blur();
+}
+function selectSuggestion(index) {
+  selected = index;
+  for (const [i,option] of [...suggestions.children].entries()) {
+    option.setAttribute('aria-selected',String(i === selected));
+  }
+  if (selected < 0) address.removeAttribute('aria-activedescendant');
+  else address.setAttribute('aria-activedescendant','address-option-' + selected);
+}
+window.browser.onSuggestions(({id,entries}) => {
+  if (id !== requestId || document.activeElement !== address || !address.value.trim()) return;
+  if (!entries.length) { closeSuggestions(); return; }
+  matches = entries;
+  suggestions.replaceChildren();
+  for (const [index,match] of matches.entries()) {
+    const option = document.createElement('div');
+    option.id = 'address-option-' + index;
+    option.setAttribute('role','option');
+    const title = document.createElement('span');
+    title.className = 'suggestion-title';
+    title.textContent = match.title;
+    const url = document.createElement('span');
+    url.className = 'suggestion-url';
+    url.textContent = match.url;
+    option.append(title,url);
+    option.addEventListener('pointerdown',event => event.preventDefault());
+    option.addEventListener('click',() => chooseSuggestion(index));
+    suggestions.append(option);
+  }
+  suggestions.hidden = false;
+  address.setAttribute('aria-expanded','true');
+  selectSuggestion(-1);
+  window.browser.action('address:height',suggestions.offsetHeight);
+});
+address.addEventListener('input',() => {
+  editingAddress = true;
+  closeSuggestions();
+  if (address.value.trim()) {
+    window.browser.action('address:suggest',{id:requestId,query:address.value});
+  }
+});
+address.addEventListener('keydown',event => {
+  if (event.isComposing) return;
+  if (event.key === 'Escape') {
+    closeSuggestions();
+    return;
+  }
+  if (!matches.length) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const next = event.key === 'ArrowDown' ? selected + 1 : selected < 0 ? matches.length - 1 : selected - 1;
+    selectSuggestion(next >= matches.length ? -1 : next);
+  } else if (event.key === 'Enter' && selected >= 0) {
+    event.preventDefault();
+    chooseSuggestion(selected);
+  }
+});
+address.addEventListener('blur',() => {
+  editingAddress = false;
+  closeSuggestions();
+});
+window.addEventListener('blur',closeSuggestions);
 let displayedTab;
 let displayedAddress;
 window.browser.onState(({tabs, active, url, back, forward, saved}) => {
@@ -40,7 +125,13 @@ window.browser.onState(({tabs, active, url, back, forward, saved}) => {
     group.append(select, close);
     tabList.append(group);
   }
-  if (document.activeElement !== address || displayedTab !== active || displayedAddress !== url) address.value = url;
+  if (displayedTab !== active || document.activeElement !== address) {
+    closeSuggestions();
+    address.value = url;
+    editingAddress = false;
+  } else if (displayedAddress !== url && !editingAddress) {
+    address.value = url;
+  }
   displayedTab = active;
   displayedAddress = url;
   document.querySelector('#back').disabled = !back;
@@ -53,11 +144,13 @@ window.browser.onState(({tabs, active, url, back, forward, saved}) => {
 });
 // a new tab: the cursor waits in the address bar (any text in it is selected, so typing replaces it)
 window.browser.onFocusAddress?.(() => {
+  closeSuggestions();
   address.focus();
   address.select();
 });
 document.querySelector('#address-bar').onsubmit = event => {
   event.preventDefault();
+  closeSuggestions();
   window.browser.action('navigate', address.value);
   address.blur();
 };

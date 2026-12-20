@@ -1139,6 +1139,39 @@ function recordHistory(label, url) {
   if (write(historyKey, entries)) renderHistory(entries);
 }
 
+// Desktop records committed top-level page visits as well as links opened from Home.
+function desktopRecordHistory(label, url) {
+  const parsed = website(url);
+  if (!parsed) return;
+  const at = Date.now();
+  const previous = recentHistory(at).filter(entry =>
+    !(website(entry.url)?.href === parsed.href && at - entry.at < 30000));
+  const entries = [{label: typeof label === 'string' && label.trim() ? label.trim() : parsed.hostname,
+    url:parsed.href,at}, ...previous];
+  if (write(historyKey, entries)) renderHistory(entries);
+}
+
+function desktopAddressSuggestions(value) {
+  const normalize = text => text.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'');
+  const query = normalize(value);
+  if (!query) return [];
+  const matches = [];
+  const seen = new Set();
+  for (const entry of recentHistory().sort((a,b) => b.at - a.at)) {
+    const parsed = website(entry.url);
+    if (!parsed || seen.has(parsed.href)) continue;
+    seen.add(parsed.href);
+    const url = normalize(parsed.href);
+    const title = typeof entry.label === 'string' ? entry.label.trim() : '';
+    const label = title.toLowerCase();
+    if (!url.includes(query) && !label.includes(query)) continue;
+    matches.push({url:parsed.href,title:title || parsed.hostname,
+      rank:url.startsWith(query) ? 0 : label.startsWith(query) ? 1 : 2});
+  }
+  return matches.sort((a,b) => a.rank - b.rank).slice(0,6)
+    .map(({url,title}) => ({url,title}));
+}
+
 historyPanel.addEventListener('toggle', refreshHistory);
 window.addEventListener('focus', refreshHistory);
 window.addEventListener('storage', event => {

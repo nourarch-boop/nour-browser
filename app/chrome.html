@@ -21,6 +21,11 @@ button:hover:not(:disabled){background:color-mix(in srgb,var(--paper),var(--acce
 button:disabled{opacity:.45;cursor:default}
 #address-bar{display:flex;align-items:center;gap:6px;padding:5px 10px;height:46px}
 #address{flex:1;min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:6px 10px}
+#address-suggestions{position:absolute;top:86px;left:0;right:0;padding:0 10px 5px 130px;background:var(--paper);border-bottom:1px solid var(--line);z-index:2}
+#address-suggestions [role=option]{height:44px;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 10px;border-radius:7px;cursor:pointer;overflow:hidden}
+#address-suggestions [role=option][aria-selected=true],#address-suggestions [role=option]:hover{background:var(--soft)}
+.suggestion-title,.suggestion-url{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.suggestion-title{font-weight:600}.suggestion-url{font-size:12px;color:var(--ink);opacity:.8}
 #bookmark[aria-pressed=true]{color:var(--accent)}
 #quit-browser:hover{color:#9f201d;background:#f4dfd9!important}
 #downloads-toggle{position:relative}
@@ -33,11 +38,12 @@ button:disabled{opacity:.45;cursor:default}
 <button type="button" id="back" aria-label="Back">‹</button>
 <button type="button" id="forward" aria-label="Forward">›</button>
 <button type="button" id="home" aria-label="Home">⌂</button>
-<input id="address" aria-label="Address bar" placeholder="Search Google or enter a website" autocomplete="off">
+<input id="address" aria-label="Address bar" placeholder="Search Google or enter a website" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-suggestions" spellcheck="false">
 <button type="button" id="bookmark" aria-label="Add to Favorites" title="Add to Favorites (Ctrl+B)" aria-pressed="false">☆</button>
 <button type="button" id="downloads-toggle" aria-label="Downloads" aria-expanded="false" title="Downloads (Ctrl+J)">↓<sup id="downloads-count"></sup></button>
 <button type="button" id="quit-browser" aria-label="Quit Nour Browser" title="Quit Nour Browser (Ctrl+Q)">×</button>
 </form>
+<div id="address-suggestions" role="listbox" aria-label="Recently visited websites" hidden></div>
 <footer id="network-status" aria-label="Network activity" title="Live traffic on the system’s primary network connection">
 <label>↓ Download <output id="download-speed" aria-live="off">— MB/s</output></label>
 <label>↑ Upload <output id="upload-speed" aria-live="off">— MB/s</output></label>
