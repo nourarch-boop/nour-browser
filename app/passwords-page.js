@@ -10,7 +10,7 @@
     const element = document.createElement('button');
     element.type = 'button';
     element.textContent = label;
-    if (className) element.className = className;
+    element.className = 'n-btn ' + className;
     element.addEventListener('click', onClick);
     return element;
   }

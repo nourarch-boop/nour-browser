@@ -1,59 +1,108 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <title>Nour Browser</title>
+<link rel="stylesheet" href="nour.css">
 <style>
-*{box-sizing:border-box}
-:root{--ink:#153a33;--paper:#f6f2e9;--soft:#e1e9da;--line:#b8c7b9;--accent:#427665;--control-text:#153a33}
-[hidden]{display:none!important}
-body{margin:0;background:var(--paper);color:var(--ink);font:14px system-ui,sans-serif}
-button,input{font:inherit;color:inherit}button{cursor:pointer}
-#tabs{height:40px;display:flex;align-items:end;gap:5px;padding:4px 10px 0;background:var(--soft)}
-.browser-logo{width:26px;height:26px;object-fit:contain;align-self:center;margin-right:4px;border-radius:7px}
-#tab-list{display:flex;gap:5px;min-width:0;overflow:auto;scrollbar-width:none}
-.tab{display:flex;min-width:86px;max-width:210px;border-radius:8px 8px 0 0;background:color-mix(in srgb,var(--soft),var(--accent) 15%)}
-.tab:has([aria-current=true]){background:var(--paper)}
-.tab button{background:none;border:0;padding:7px 9px}
-.tab button:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#new-tab,#address-bar button{border:0;border-radius:8px;background:transparent;font-size:19px;min-width:34px;height:34px}
-button:hover:not(:disabled){background:color-mix(in srgb,var(--paper),var(--accent) 22%)!important}
-button:disabled{opacity:.45;cursor:default}
-#address-bar{display:flex;align-items:center;gap:6px;padding:5px 10px;height:46px}
-#address{flex:1;min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:6px 10px}
-#address-suggestions{position:absolute;top:86px;left:0;right:0;padding:0 10px 5px 130px;background:var(--paper);border-bottom:1px solid var(--line);z-index:2}
-#address-suggestions [role=option]{height:44px;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 10px;border-radius:7px;cursor:pointer;overflow:hidden}
-#address-suggestions [role=option][aria-selected=true],#address-suggestions [role=option]:hover{background:var(--soft)}
-.suggestion-title,.suggestion-url{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.suggestion-title{font-weight:600}.suggestion-url{font-size:12px;color:var(--ink);opacity:.8}
+body{background:var(--surface);user-select:none}
+/* first row, 40 px: the app's name, menus and tabs, beside Windows' own window buttons */
+#tabs{height:40px;display:flex;align-items:center;gap:4px;-webkit-app-region:drag;
+  padding:0 calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 12px) 0 14px}
+#tabs button{-webkit-app-region:no-drag;border:0;background:transparent;border-radius:8px}
+.app-name{font:400 18px/1 var(--serif);white-space:nowrap}
+#version{height:18px;padding:0 7px;margin:0 8px 0 8px;border-radius:9px;background:var(--quiet);display:grid;place-items:center;letter-spacing:.6px}
+#menus{display:flex}
+#menus button{height:28px;padding:0 9px}
+#menus button:hover{background:var(--quiet)}
+#menu-all{display:none!important}
+#tab-list{display:flex;gap:4px;min-width:0;margin-left:10px;overflow:auto;scrollbar-width:none}
+.tab{position:relative;display:flex;align-items:center;flex:0 1 210px;min-width:96px;height:30px;border:1px solid transparent;border-radius:9px;color:var(--muted);-webkit-app-region:no-drag}
+.tab:hover{background:var(--quiet)}
+.tab:has([aria-current=true]){background:var(--window);border-color:var(--border);color:var(--text)}
+.tab:has([aria-current=true])::before{content:"";position:absolute;inset:-1px 9px auto;height:1px;background:var(--accent)}
+#tabs .tab button:first-child{flex:1;min-width:0;height:100%;padding:0 2px 0 10px;display:flex;align-items:center;gap:8px;text-align:left}
+.tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab .n-ico{width:14px;height:14px}
+#tabs .tab button:last-child{width:20px;height:20px;padding:0;margin-right:6px;border-radius:50%;display:grid;place-items:center;flex:none}
+.tab button:last-child .n-ico{width:10px;height:10px;stroke-width:2.6}
+#tabs .tab button:last-child:hover{background:var(--quiet-hover)}
+#tabs #new-tab{width:28px;height:28px;padding:0;display:grid;place-items:center;flex:none;color:var(--icon)}
+#tabs #new-tab:hover{background:var(--quiet)}
+/* second row, 46 px */
+#address-bar{display:flex;align-items:center;gap:8px;height:46px;padding:0 12px;border-bottom:1px solid var(--border)}
+.tray{display:flex;border-radius:17px;background:var(--quiet);flex:none}
+.tray .n-round{width:36px}
+.tray .n-round:first-child{border-radius:17px 0 0 17px}.tray .n-round:last-child{border-radius:0 17px 17px 0}.tray .n-round:nth-child(2){border-radius:0}
+.tray .n-round:disabled{opacity:1;color:color-mix(in srgb,var(--icon),transparent 66%)}
+.where{flex:1;min-width:0}
+.where .n-field{padding-right:40px}
+#bookmark{position:absolute;right:3px;top:3px;width:28px;height:28px;border-radius:8px;background:transparent}
+#bookmark:not(:disabled):hover{background:var(--quiet)}
 #bookmark[aria-pressed=true]{color:var(--accent)}
-#quit-browser:hover{color:#9f201d;background:#f4dfd9!important}
+#bookmark .n-ico{position:static;width:16px;height:16px;margin:0;color:inherit}
+#bookmark[aria-pressed=true] .n-ico{fill:currentColor}
+#vpn .n-ico{width:15px;height:15px}
+#vpn:hover{background:var(--quiet-hover)}
+#vpn[data-state=connected]{background:var(--accent);color:var(--accent-text)}
+#vpn[data-state=connected]:hover{background:var(--accent-hover)}
+#vpn[data-state=blocked]{background:var(--danger);color:#fff}
+#vpn:is([data-state=connected],[data-state=blocked]) .n-tiny{color:inherit}
 #downloads-toggle{position:relative}
-#downloads-count{font-size:10px;vertical-align:top}
-#network-status{position:fixed;inset:auto 0 0;height:32px;display:flex;align-items:center;justify-content:flex-end;gap:18px;padding:0 14px;background:var(--soft);border-top:1px solid var(--line);font-size:12px}
-#network-status output{display:inline-block;min-width:75px;text-align:right;font-variant-numeric:tabular-nums;font-weight:650}
-#address-bar #vpn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);height:30px;padding:0 9px;color:var(--ink);font:650 12px system-ui}
-#address-bar #vpn[data-state="connected"]{background:#185944;color:#fff;border-color:#185944}
-#address-bar #vpn[data-state="blocked"]{background:#8a3526;color:white}
-#address-bar #vpn[data-state="connecting"]{background:#f7e6b9;color:#704916}
-@media(max-width:610px){#vpn span{display:none}#address-bar #vpn{padding:0 6px;min-width:28px}}
+#downloads-toggle[aria-expanded=true]{background:var(--quiet-hover)}
+#downloads-count{position:absolute;top:-2px;right:-3px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--accent);color:var(--accent-text);font:700 10px/16px var(--ui);text-align:center}
+#downloads-count:empty{display:none}
+#quit-browser:hover{background:var(--danger);color:#fff}
+/* visited sites, under the address */
+#address-suggestions{position:absolute;top:86px;left:0;right:0;padding:6px 12px 8px 132px;background:var(--surface);border-bottom:1px solid var(--border);z-index:2}
+#address-suggestions [role=option]{height:32px;display:flex;align-items:center;gap:14px;padding:0 12px;border-radius:8px;cursor:pointer}
+#address-suggestions [role=option]:hover{background:var(--surface-alt)}
+#address-suggestions [role=option][aria-selected=true]{background:var(--accent);color:var(--accent-text)}
+.suggestion-title,.suggestion-url{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.suggestion-title{flex:0 1 auto;max-width:60%}
+.suggestion-url{flex:0 1 auto;font-size:12px;color:var(--muted)}
+[aria-selected=true] .suggestion-url{color:inherit;opacity:.85}
+/* bottom bar, 32 px */
+#network-status{position:fixed;inset:auto 0 0;height:32px;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 12px;background:var(--surface);border-top:1px solid var(--border)}
+#network-status .n-chip{height:22px;padding:0 10px;border-radius:7px}
+#network-status output{min-width:64px;text-align:right;font-weight:700;font-size:12px;font-variant-numeric:tabular-nums}
+@media(max-width:1180px){#version,.app-name{display:none}}
+@media(max-width:900px){#menus{display:none}#menu-all{display:grid!important;place-items:center;width:28px;height:28px;padding:0}#menu-all:hover{background:var(--quiet)!important}#tab-list{margin-left:0}}
+@media(max-width:620px){#vpn b{display:none}#vpn{padding:0 9px}.tray .n-round{width:30px}#address-suggestions{padding-left:12px}}
+@media(max-width:520px){#vpn .n-tiny,#forward,#quit-browser{display:none}}
 </style>
-<nav id="tabs" aria-label="Tabs"><img class="browser-logo" src="nour-browser.png" alt="Nour Browser"><div id="tab-list"></div><button id="new-tab" type="button" aria-label="New tab" title="New tab (Ctrl+T)">+</button></nav>
+<svg class="defs" aria-hidden="true">
+<symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c6 6.2 6 12.8 0 19-6-6.2-6-12.8 0-19"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+</svg>
+<nav id="tabs" aria-label="Menus and tabs">
+<span class="app-name">Nour Browser</span><span id="version" class="n-tiny"></span>
+<div id="menus"><button type="button" data-menu="File">File</button><button type="button" data-menu="Edit">Edit</button><button type="button" data-menu="View">View</button><button type="button" data-menu="Navigate">Navigate</button></div>
+<button id="menu-all" type="button" data-menu="" aria-label="Menu" title="Menu"><svg class="n-ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<div id="tab-list"></div>
+<button id="new-tab" type="button" aria-label="New tab" title="New tab (Ctrl+T)"><svg class="n-ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</nav>
 <form id="address-bar">
-<button type="button" id="back" aria-label="Back">‹</button>
-<button type="button" id="forward" aria-label="Forward">›</button>
-<button type="button" id="home" aria-label="Home">⌂</button>
-<input id="address" aria-label="Address bar" placeholder="Search Google or enter a website" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-suggestions" spellcheck="false">
-<button type="button" id="bookmark" aria-label="Add to Favorites" title="Add to Favorites (Ctrl+B)" aria-pressed="false">☆</button>
-<button type="button" id="vpn" hidden aria-label="Browser VPN" title="Browser VPN (Ctrl+Shift+U)"><svg width="16" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3.5 5.5V11c0 5 4.5 9.3 8.5 11 4-1.7 8.5-6 8.5-11V5.5Z"/><path d="M9 12h6M12 9v6"/></svg><span>VPN</span></button>
-<button type="button" id="torrents" hidden aria-label="Torrents" title="Torrents (Ctrl+Shift+J)"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m10.5 7.6-4 7.7m7-7.7 4 7.7M8 18h8"/></svg></button>
-<button type="button" id="downloads-toggle" aria-label="Downloads" aria-expanded="false" title="Downloads (Ctrl+J)">↓<sup id="downloads-count"></sup></button>
-<button type="button" id="quit-browser" aria-label="Quit Nour Browser" title="Quit Nour Browser (Ctrl+Q)">×</button>
+<div class="tray">
+<button type="button" id="back" class="n-round" aria-label="Back" title="Back (Alt+Left)"><svg class="n-ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+<button type="button" id="forward" class="n-round" aria-label="Forward" title="Forward (Alt+Right)"><svg class="n-ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+<button type="button" id="home" class="n-round" aria-label="Home" title="Home (Ctrl+Shift+H)"><svg class="n-ico" viewBox="0 0 24 24"><use href="#i-home"/></svg></button>
+</div>
+<div class="n-search where">
+<svg class="n-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.5-4.5"/></svg>
+<input id="address" class="n-field" aria-label="Address bar" placeholder="Search Google or enter a website" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-suggestions" spellcheck="false">
+<button type="button" id="bookmark" class="n-round" aria-label="Add to favourites" title="Add to favourites (Ctrl+B)" aria-pressed="false"><svg class="n-ico" viewBox="0 0 24 24"><path d="m12 2.7 2.9 5.9 6.5 1-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.6l6.5-1Z"/></svg></button>
+</div>
+<button type="button" id="vpn" hidden class="n-chip" aria-label="Browser VPN" title="Browser VPN (Ctrl+Shift+U)"><svg class="n-ico" viewBox="0 0 24 24"><path d="M12 2 3.5 5.5V11c0 5 4.5 9.3 8.5 11 4-1.7 8.5-6 8.5-11V5.5Z"/></svg><span class="n-tiny">VPN</span><b>Off</b></button>
+<button type="button" id="torrents" hidden class="n-round" aria-label="Torrents" title="Torrents (Ctrl+Shift+J)"><svg class="n-ico" viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m10.5 7.6-4 7.7m7-7.7 4 7.7M8 18h8"/></svg></button>
+<button type="button" id="downloads-toggle" class="n-round" aria-label="Downloads" aria-expanded="false" title="Downloads (Ctrl+J)"><svg class="n-ico" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span id="downloads-count"></span></button>
+<button type="button" id="quit-browser" class="n-round" aria-label="Quit Nour Browser" title="Quit Nour Browser (Ctrl+Q)"><svg class="n-ico" viewBox="0 0 24 24"><path d="M12 2.5v9M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></button>
 </form>
 <div id="address-suggestions" role="listbox" aria-label="Recently visited websites" hidden></div>
-<footer id="network-status" aria-label="Network activity" title="Live traffic on the system’s primary network connection">
-<label>↓ Download <output id="download-speed" aria-live="off">— MB/s</output></label>
-<label>↑ Upload <output id="upload-speed" aria-live="off">— MB/s</output></label>
+<footer id="network-status" aria-label="Network activity" title="Live traffic on this PC's main network connection">
+<label class="n-chip"><span class="n-tiny">Download</span><output id="download-speed" aria-live="off">— MB/s</output></label>
+<label class="n-chip"><span class="n-tiny">Upload</span><output id="upload-speed" aria-live="off">— MB/s</output></label>
 </footer>
 <script src="chrome.js"></script>
 </html>

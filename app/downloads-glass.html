@@ -1,49 +1,45 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <title>Downloads</title>
+<link rel="stylesheet" href="nour.css">
 <style>
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{margin:0;padding:10px 12px 17px;background:transparent;font:13px system-ui,sans-serif;color:#142e53;user-select:none}
-#downloads-panel{display:flex;flex-direction:column;max-height:calc(100vh - 27px);border:1px solid #e9f5ff;border-radius:19px;background:linear-gradient(145deg,#e7f4fff7,#cfe4faf0 66%,#c2dcf6eb);box-shadow:0 7px 14px #152a4a59,inset 0 1px 1px #ffffffa8;overflow:hidden}
-.downloads-heading{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid #ffffff99;cursor:grab;touch-action:none}
+/* a card floating over the page: the room around it is for its shadow */
+body{padding:8px 12px 20px;background:transparent;user-select:none}
+#downloads-panel{display:flex;flex-direction:column;max-height:calc(100vh - 28px);overflow:hidden}
+.downloads-heading{display:flex;align-items:center;gap:8px;padding:10px 12px 8px 18px;cursor:grab;touch-action:none}
 .downloads-heading:active{cursor:grabbing}
-.downloads-heading h1{font-size:18px;letter-spacing:-.02em;margin:0;flex:1}
-.grip{width:12px;height:20px;background:radial-gradient(circle,#4b6b93 1.25px,transparent 1.8px) left top/6px 6px}
-button{font:inherit;color:inherit;background:#ffffff62;border:1px solid #ffffffa8;border-radius:8px;padding:5px 8px;cursor:pointer}
-button:hover,button[aria-pressed=true]{background:#e9f5ff;box-shadow:0 2px 5px #193c6a24}
-button:focus-visible{outline:2px solid #155fc4;outline-offset:2px}
-#downloads-pin,#downloads-close{min-width:32px;min-height:31px;font-size:17px}
-#downloads-pin{display:grid;place-items:center;padding:0}
-.pin-led{display:block;width:8px;height:8px;border:1px solid #60303c;border-radius:50%;
-  background:radial-gradient(circle at 38% 30%,#aa646b,#683840 60%,#472831);
-  box-shadow:inset 0 1px 2px #2f0a1699,0 0 0 2px #81566150}
-#downloads-pin[aria-pressed=true] .pin-led{border-color:#ff9a99;
-  background:radial-gradient(circle at 40% 32%,#fff3e9,#ff7871 32%,#ff172d 59%,#bd0828);
-  box-shadow:0 0 4px 2px #ff435c,0 0 11px 5px #ff234bc9,0 0 19px 6px #ff21456b,inset 0 0 2px #fff4e4}
-@media(forced-colors:active){.pin-led{background:Canvas;border:2px solid ButtonText}
-  #downloads-pin[aria-pressed=true] .pin-led{background:Highlight;border-color:HighlightText;forced-color-adjust:none}}
-#downloads-list{list-style:none;margin:0;padding:0 13px;overflow:auto;min-height:0}
-.download-entry{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:9px;padding:10px 0;overflow-wrap:anywhere}
-.download-entry+.download-entry{border-top:1px solid #ffffffa8}
-.file-type{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:linear-gradient(145deg,#f2f9ff,#a9cbea);box-shadow:inset 0 1px 0 #fff,0 2px 4px #17386030;font-size:10px;font-weight:800;color:#173d68}
-.download-entry progress{display:block;width:100%;height:8px;margin:5px 0;accent-color:#1876d9}
-.download-entry p{margin:3px 0 0;font-size:11px;color:#325274}
-.download-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:3px;max-width:104px;font-size:11px}
-.download-footer{padding:7px 13px 9px;border-top:1px solid #ffffff80}
-#downloads-empty{margin:15px 14px}
+.downloads-heading h1{flex:1}
+.downloads-heading .n-round{width:30px;height:30px}
+.downloads-heading .n-ico{width:14px;height:14px}
+/* the pin's lamp: lit while the card stays open */
+#downloads-pin{position:relative}
+.pin-led{position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:var(--border-strong);border:2px solid var(--surface);box-sizing:content-box}
+#downloads-pin[aria-pressed=true] .pin-led{background:var(--signature);box-shadow:0 0 6px 1px var(--signature)}
+#downloads-list{list-style:none;margin:0;padding:0 18px;overflow:auto;min-height:0;border-top:1px solid var(--border)}
+.download-entry{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;overflow-wrap:anywhere}
+.download-entry+.download-entry{border-top:1px solid var(--border)}
+.file-type{display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:var(--quiet);letter-spacing:.4px;color:var(--muted)}
+.download-entry strong{font-weight:400;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.download-entry progress{margin:6px 0 4px}
+.download-entry p{font-size:12px;color:var(--muted)}
+.download-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px;max-width:150px}
+.download-actions .n-btn{height:26px;padding:0 9px;font-size:12px;border-radius:8px}
+.download-footer{padding:8px 18px 12px;border-top:1px solid var(--border)}
+.download-footer:has([hidden]){display:none}
+#downloads-empty{padding:18px;color:var(--muted);text-align:center;border-top:1px solid var(--border)}
+#downloads-empty:not([hidden])~#downloads-list{display:none}
 </style>
-<section id="downloads-panel" aria-labelledby="downloads-title">
+<section id="downloads-panel" class="n-card" aria-labelledby="downloads-title">
 <header id="downloads-handle" class="downloads-heading">
-<span class="grip" aria-hidden="true"></span><h1 id="downloads-title">Downloads</h1>
-<button id="downloads-pin" type="button" aria-label="Keep Downloads open when switching pages" aria-pressed="false" title="Pin Downloads"><span class="pin-led" aria-hidden="true"></span></button>
-<button id="downloads-close" type="button" aria-label="Close Downloads" title="Close Downloads">×</button>
+<h1 id="downloads-title" class="n-h2">Downloads</h1>
+<button id="downloads-pin" class="n-round" type="button" aria-label="Keep Downloads open when switching pages" aria-pressed="false" title="Pin Downloads"><svg class="n-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4Z"/></svg><span class="pin-led" aria-hidden="true"></span></button>
+<button id="downloads-close" class="n-round" type="button" aria-label="Close Downloads" title="Close Downloads (Ctrl+J)"><svg class="n-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
 </header>
-<p id="downloads-empty">No downloads yet.</p>
+<p id="downloads-empty">Nothing downloaded yet. Files you save from websites appear here.</p>
 <ul id="downloads-list"></ul>
-<div class="download-footer"><button id="downloads-clear" type="button" hidden>Clear finished</button></div>
+<div class="download-footer"><button id="downloads-clear" class="n-btn" type="button" hidden>Clear finished</button></div>
 </section>
 <script src="downloads-glass.js"></script>
 </html>

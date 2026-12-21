@@ -1,42 +1,41 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <title>Download video · Nour Browser</title>
+<link rel="stylesheet" href="nour.css">
 <style>
-:root{color-scheme:dark;font:14px system-ui,sans-serif;color:#edf6ff;background:#10203a}
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{margin:0;padding:24px;background:radial-gradient(ellipse at 90% 0,#274ac0 0%,transparent 51%),linear-gradient(150deg,#192c4d,#10192c 78%);min-height:100vh}
-header{display:flex;align-items:center;gap:14px}
-.mark{display:grid;place-items:center;flex:0 0 50px;height:50px;border-radius:15px;background:linear-gradient(145deg,#c8dcff,#85a8ff);color:#17346a;font-size:25px}
-h1{font-size:26px;letter-spacing:-.045em;margin:0}
-#video-title{margin:7px 0 18px;color:#c3d4f6;overflow-wrap:anywhere}
-fieldset{border:1px solid #54709d;border-radius:14px;padding:12px;margin:0}
-legend{font-weight:650;padding:0 6px}
-#choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:7px;max-height:190px;overflow:auto}
-label{display:flex;align-items:center;gap:7px;background:#ffffff13;border:1px solid #ffffff38;border-radius:8px;padding:8px;font-weight:700}
-label.auto-option{margin-top:12px;font-weight:600}
-#stop-auto{margin-top:4px}
-label:has(input:checked){background:#9dbaff3a;border-color:#9dbaff}
-input{accent-color:#a9c6ff}
-#save-location{color:#c3d4f6;overflow-wrap:anywhere;font-size:12px}
-#status{margin:12px 0}
-footer{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
-button{font:inherit;font-weight:650;color:#edf6ff;background:#ffffff13;border:1px solid #8199c2;border-radius:9px;padding:9px 14px;cursor:pointer}
-button.primary{background:#b8d2ff;color:#182c54;border-color:#b8d2ff}
-button:disabled{opacity:.55;cursor:default}
+body{background:var(--surface);height:100vh;display:flex;flex-direction:column}
+header{padding:26px 32px 0}
+#video-title{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+form{flex:1;min-height:0;display:flex;flex-direction:column;padding:20px 32px 26px}
+.choices-area{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:2px}
+fieldset{border:0;padding:0;margin:0 0 6px;width:100%}
+legend{padding:0;margin-bottom:10px}
+#choices{display:flex;flex-wrap:wrap;gap:8px}
+#choices label{height:34px;padding:0 14px;border-radius:9px;background:var(--quiet);display:inline-flex;align-items:center;cursor:pointer;font-variant-numeric:tabular-nums}
+#choices label:hover{background:var(--quiet-hover)}
+#choices label:has(:checked){background:var(--accent);color:var(--accent-text)}
+#choices label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+#choices input{position:absolute;opacity:0;pointer-events:none}
+#status:empty{display:none}
+#save-location{margin-top:14px;overflow-wrap:anywhere}
+footer{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
 </style>
-<header><span class="mark" aria-hidden="true">↓</span><h1>Download video</h1></header>
-<p id="video-title"></p>
+<header class="n-head n-drag">
+<div><div class="n-eyebrow">Nour Browser · Video</div><h1 class="n-title">Download video</h1><p id="video-title" class="n-sub"></p></div>
+<div class="n-head-tools"><button id="close" class="n-round" type="button" aria-label="Close" title="Close (Esc)"><svg class="n-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
+</header>
 <form id="video-form">
-<fieldset id="resolution-picker" hidden><legend>Resolution</legend><div id="choices"></div></fieldset>
-<label class="auto-option" id="playlist-option" hidden><input id="download-playlist" type="checkbox"> Download full playlist (max 20, skip duplicates)</label>
-<label class="auto-option"><input id="auto-download" type="checkbox" disabled> Auto-download the next playlist video</label>
-<p id="status" role="status"></p>
-<button id="stop-auto" type="button" hidden>Cancel countdown</button>
-<p id="save-location"></p>
-<footer><button id="cancel" type="button">Cancel</button><button id="save" class="primary" disabled>Download</button></footer>
+<div class="choices-area">
+<fieldset id="resolution-picker" hidden><legend class="n-label">Resolution</legend><div id="choices"></div></fieldset>
+<label class="n-check" id="playlist-option" hidden><input id="download-playlist" type="checkbox"> Download the whole playlist, up to 20 videos, skipping any you have</label>
+<label class="n-check"><input id="auto-download" type="checkbox" disabled> Download the next playlist video by itself</label>
+<p id="status" class="n-sub" role="status"></p>
+<button id="stop-auto" class="n-btn" type="button" hidden>Cancel countdown</button>
+</div>
+<p id="save-location" class="n-muted n-small"></p>
+<footer><button id="cancel" class="n-pill" type="button">Cancel</button><button id="save" class="n-pill n-main" disabled>Download</button></footer>
 </form>
 <script src="youtube-picker.js"></script>
 </html>

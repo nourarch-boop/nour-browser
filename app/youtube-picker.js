@@ -8,7 +8,7 @@
   const stop = document.querySelector('#stop-auto');
   let timer;
   let starting = false;
-  document.querySelector('#cancel').onclick = () => window.videoDownload.request('close');
+  for (const id of ['cancel','close']) document.getElementById(id).onclick = () => window.videoDownload.request('close');
   window.addEventListener('keydown',event => {
     if (event.key === 'Escape') window.videoDownload.request('close');
   });
@@ -19,10 +19,10 @@
     stop.hidden = true;
     status.textContent = message;
   }
-  stop.onclick = () => stopCountdown('Automatic download canceled for this video.');
+  stop.onclick = () => stopCountdown('Automatic download cancelled for this video.');
   playlist.onchange = () => {
     stopCountdown();
-    save.textContent = playlist.checked ? 'Download playlist (max 20)' : 'Download';
+    save.textContent = playlist.checked ? 'Download playlist' : 'Download';
   };
   auto.onchange = async () => {
     const enabled = auto.checked;
@@ -31,7 +31,7 @@
     try {
       const result = await window.videoDownload.request('auto',enabled);
       if (!result.ok) throw new Error();
-      status.textContent = enabled ? 'Next playlist videos will download in the background.' : '';
+      status.textContent = enabled ? 'The next playlist videos will download in the background.' : '';
     } catch {
       auto.checked = !enabled;
       status.textContent = 'Could not save the auto-download setting.';

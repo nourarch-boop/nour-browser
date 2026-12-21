@@ -1,6 +1,6 @@
 # Nour Browser
 
-Nour Browser is an experimental desktop browser for Linux and Windows with a customizable home page, Favorites folders, a floating Downloads card, and per-profile appearance settings.
+Nour Browser is an experimental desktop browser for Linux and Windows with a customizable home page, Favorites folders, a floating Downloads card, and per-profile appearance settings. Its own pages follow one design in Light and Dark; the **Auto**, **Light** and **Dark** buttons on the home page choose the look for that computer, and **Appearance** still offers the colour themes.
 
 ## Run on Windows x64
 
@@ -40,10 +40,10 @@ Open **Nour Browser** from your application menu. The installer requires Bash, c
 
 ## Profiles and Google Drive
 
-Profiles save Favorites, folders, appearance settings, and passwords locally. To configure an optional Google Drive backup, enable the Drive API in your Google Cloud project and create a desktop OAuth client. Download its JSON file, open **Edit → Account → Select OAuth JSON** to import it (or save it manually as `~/.config/Nour Browser/google-drive-client.json`), and then click **Connect Google Drive**.
+Profiles save Favorites, folders, appearance settings, and passwords locally. To configure an optional Google Drive backup, enable the Drive API in your Google Cloud project and create a desktop OAuth client. Download its JSON file, open **Account** at the top right of the home page and select **Choose OAuth JSON…** to import it (or save it manually as `~/.config/Nour Browser/google-drive-client.json`), and then click **Connect Google Drive**.
 
 Google OAuth configuration and local profile data stay outside this repository. Saved passwords are protected by the system's key store on each computer. With Google Drive connected, a profile's favorites, folders, appearance, and passwords sync with Drive every minute, so another computer connected with the same profile name gets them too. The Drive copy is kept in Drive's hidden app folder, which only your own OAuth client can read.
 
 ## Source
 
-The Electron app is in `app/`. The installer uses upstream [Electron](https://github.com/electron/electron) and [yt-dlp](https://github.com/yt-dlp/yt-dlp). The embedded Outfit and Caprasimo font licenses are included in the Home page source.
+The Electron app is in `app/`. The installer uses upstream [Electron](https://github.com/electron/electron) and [yt-dlp](https://github.com/yt-dlp/yt-dlp). The embedded Outfit and Caprasimo font licenses are included in the Home page source. The Inter font and its license are in `app/fonts/`. Shared colours, type and controls are in `app/nour.css`.

@@ -190,11 +190,12 @@ function installPasswordFill() {
     const styles = new CSSStyleSheet();
     styles.replaceSync(`
       :host{all:initial;position:fixed;z-index:2147483647}
-      div{display:grid;min-width:220px;max-width:360px;padding:4px;border-radius:10px;background:#f6f2e9;
-        border:1px solid #b8c7b9;box-shadow:0 8px 24px rgba(21,58,51,.25);font:14px system-ui,sans-serif;color:#153a33}
-      p{margin:4px 8px;font-size:12px;color:#4a645d}
-      button{all:unset;cursor:pointer;padding:8px 10px;border-radius:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      button:hover,button:focus-visible{background:#e1e9da}
+      div{color-scheme:light dark;display:grid;min-width:220px;max-width:360px;padding:6px;border-radius:12px;background:light-dark(#fff,#323232);
+        border:1px solid light-dark(#d3d8dd,#474747);box-shadow:0 3px 20px light-dark(rgba(0,0,0,.1),rgba(0,0,0,.4));
+        font:13px Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:light-dark(#2a2f35,#e1e1e1)}
+      p{margin:6px 12px;font-size:11px;letter-spacing:1.9px;text-transform:uppercase;color:light-dark(#6b727a,#a0a0a0)}
+      button{all:unset;cursor:pointer;padding:6px 12px;border-radius:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      button:hover,button:focus-visible{background:light-dark(#e8ebee,#3d3d3d)}
     `);
     shadow.adoptedStyleSheets = [styles];
     const box = document.createElement('div');
@@ -203,7 +204,7 @@ function installPasswordFill() {
     box.append(label);
     for (const login of logins) {
       const choice = document.createElement('button');
-      choice.textContent = '🔑 ' + (login.username || '(no username)');
+      choice.textContent = login.username || '(no username)';
       // keeps the focus in the field while choosing
       choice.addEventListener('pointerdown',event => event.preventDefault());
       choice.addEventListener('click',event => {
@@ -253,14 +254,14 @@ function installYouTubeDownloadButton(onDownload,isVideoPage,onPlaying,onEnded) 
   styles.replaceSync(`
     :host{all:initial;position:absolute;right:16px;top:16px;z-index:1000}
     button{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:5px 12px 5px 6px;
-      border:1px solid #cfe7ff99;border-radius:999px;cursor:pointer;white-space:nowrap;
-      background:linear-gradient(145deg,#172d52f5,#204c8beb);color:#f5faff;
-      box-shadow:0 4px 16px #07152a7a,inset 0 1px #ffffff33;
-      font:650 13px system-ui,sans-serif;transition:background .15s,box-shadow .15s}
-    button:hover{background:linear-gradient(145deg,#244a82,#326ab1);box-shadow:0 6px 19px #07152aa6}
-    button:focus-visible{outline:2px solid #bfdeff;outline-offset:3px}
+      border:0;border-radius:999px;cursor:pointer;white-space:nowrap;
+      background:rgba(42,42,42,.95);color:#fff;box-shadow:0 3px 20px rgba(0,0,0,.4);
+      font:13px Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;transition:background .15s}
+    button:hover{background:#474747}
+    button:focus-visible{outline:2px solid #378ef0;outline-offset:3px}
     .mark{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;
-      background:linear-gradient(145deg,#e0f4ff,#9ec6fd);color:#112d52;font:750 18px/1 system-ui,sans-serif}
+      background:#fff;color:#2a2a2a}
+    .mark svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
     @media(max-width:460px){:host{right:8px;top:8px}button{min-height:36px;padding-right:8px;font-size:11px}}
   `);
   shadow.adoptedStyleSheets = [styles];
@@ -271,8 +272,13 @@ function installYouTubeDownloadButton(onDownload,isVideoPage,onPlaying,onEnded) 
   const mark = document.createElement('span');
   mark.className = 'mark';
   mark.setAttribute('aria-hidden','true');
-  mark.textContent = '↓';
-  button.append(mark,'Download video');
+  const arrow = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  arrow.setAttribute('viewBox','0 0 24 24');
+  const line = document.createElementNS('http://www.w3.org/2000/svg','path');
+  line.setAttribute('d','M12 3v12m-5-5 5 5 5-5M4 20h16');
+  arrow.append(line);
+  mark.append(arrow);
+  button.append(mark,'Download video…');
   button.addEventListener('click',event => {
     if (!event.isTrusted) return;
     event.stopPropagation();

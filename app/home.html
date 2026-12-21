@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' http: https: data:; font-src data:; connect-src data:; form-action https:; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http: https: data:; font-src 'self' data:; connect-src data:; form-action https:; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Nour Browser</title>
+<link rel="stylesheet" href="nour.css">
 <!-- Bundled font licenses
 Outfit
 Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
@@ -234,269 +235,275 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 }
 
 
-*{box-sizing:border-box}
-:root{--ink:#153a33;--paper:#f6f2e9;--soft:#e1e9da;--accent:#bee3cc;--line:#bac5b4}
-:root[data-theme=blue]{--ink:#17355a;--paper:#f3f7fd;--soft:#e2ecfa;--accent:#c9dff3;--line:#b6c8df}
-body{margin:0;background:var(--paper);color:var(--ink);font:var(--type-size,16px) var(--type-body,system-ui,sans-serif)}
-button,input,select{font:inherit;color:inherit}
-button,select{cursor:pointer}button,a,select,input{outline-offset:4px}
-button,select{background:var(--soft);color:var(--control-text,var(--ink));border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-weight:650}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px clamp(16px,4vw,48px);border-bottom:1px solid var(--line)}
-.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.edit-menu{position:relative}
-.edit-menu summary{cursor:pointer;padding:9px 12px;font-weight:650}
-.edit-actions{position:absolute;right:0;top:100%;display:grid;min-width:150px;gap:6px;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:12px;z-index:2}
-.edit-actions button{text-align:left;white-space:nowrap}
-#account-dialog{width:min(calc(100% - 32px),460px);padding:24px;border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink)}
-#account-dialog::backdrop{background:#10252566}
-#account-dialog form{margin-top:16px}
-#account-dialog select,#account-dialog input{width:100%;margin-top:5px}
-#account-status:empty,#cloud-status:empty{display:none}
-#account-dialog{max-height:calc(100dvh - 24px);overflow:auto}
-#cloud-account{border:0;border-top:1px solid var(--line);padding:15px 0 0;margin:16px 0 0}
-#cloud-account button{margin:4px 4px 4px 0}
-#appearance-dialog{width:min(calc(100% - 24px),780px);max-height:calc(100dvh - 24px);overflow:auto;padding:clamp(14px,3vw,24px);border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink);font:inherit}
-#appearance-dialog::backdrop{background:#10252566}
-.appearance-layout{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:18px}
-.appearance-fields{display:grid;gap:12px}
-.appearance-fields select,.appearance-fields input[type=number]{width:100%;margin-top:4px}
-#appearance-colors{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
-.color-field{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:3px 0}
-.color-field input{width:48px;height:33px;padding:2px;cursor:pointer}
-#appearance-preview{align-self:start;position:sticky;top:0;background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:12px;border-radius:14px;font:var(--type-size) var(--type-body)}
-.website-font-fields{display:grid;gap:8px;margin:0;padding:10px;border:1px solid var(--line);border-radius:10px}
-#website-text-preview{padding:9px;border:1px solid var(--line);border-radius:9px;font-family:var(--website-font,system-ui,sans-serif);font-weight:var(--website-weight,400)}
-.preview-hero{background:var(--soft);padding:14px;border-radius:9px;display:grid;gap:10px}
-.preview-title{font:700 1.75em var(--type-heading)}
-.preview-favorite{background:var(--soft);padding:8px 10px;border:1px solid var(--line);border-radius:9px;font-weight:650}
-.appearance-footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
-#appearance-status:empty{display:none}
-@media(max-width:620px){.appearance-layout{grid-template-columns:1fr}.appearance-fields{order:1}#appearance-preview{position:static}}
-#history-list{display:grid;gap:8px;list-style:none;padding:0}
-#history-list li{min-height:0;padding:10px 12px}
-#history-list time{font-size:.8rem}
-header a{font:700 24px var(--type-heading,Georgia,serif);color:inherit;text-decoration:none}
-.home-layout{position:relative;margin:14px 22px 22px;padding:24px 28px 32px;min-height:calc(100dvh - 96px);border:1.5px solid color-mix(in srgb,var(--ink),transparent 25%);border-radius:4px;display:grid;grid-template-columns:minmax(0,920px) 220px;gap:24px;align-items:start;justify-content:center}
-main.home-main{min-width:0;max-width:none;margin:0;padding:0}
-.home-side{display:flex;flex-direction:column;justify-content:flex-start;gap:20px}
-.date-card{padding:8px 4px;background:transparent;border:0;text-align:left}
-#live-weekday{font-size:.82rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
-#live-date{font:700 1.85rem/1.15 var(--type-heading,Georgia,serif);margin:6px 0 4px;letter-spacing:-.02em;white-space:nowrap}
-#live-year{font-size:.92rem;font-weight:600;opacity:.75}
-.grid-sliders{position:absolute;right:24px;bottom:20px;z-index:2;width:180px;padding:0;background:transparent;border:0;display:grid;gap:10px}
-.grid-sliders-title{font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.7}
-.slider-control{display:grid;gap:6px;font-size:.84rem;font-weight:650}
-.slider-control span{display:flex;align-items:center;justify-content:space-between}
-.slider-control input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;padding:0;border:0;background:transparent;accent-color:#111;cursor:pointer}
-.slider-control input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:999px;background:#111}
-.slider-control input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;background:#111;margin-top:-5px;border:0;box-shadow:0 1px 3px rgba(0,0,0,.25)}
-@media(max-width:1040px){.home-layout{grid-template-columns:1fr;margin:10px 12px 14px;padding:16px 16px 96px}.home-side{flex-direction:row;flex-wrap:wrap;align-items:stretch}.date-card{flex:1 1 200px}}
-.hero{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;min-height:clamp(210px,27vw,300px);padding:36px 20px 32px;background:var(--soft);border-radius:24px}
-.hero-halo{position:absolute;inset:-24%;z-index:-1;filter:blur(42px) saturate(1.22);opacity:0;transition:opacity 3.6s ease-in-out;animation:halo-cycle 22s ease-in-out infinite alternate;will-change:transform,filter,opacity}
-.hero-halo.is-visible{opacity:1}
+/* Home: one card on the desk. Colours, type and controls come from nour.css. */
+body{background:var(--workspace);font:400 var(--type-size,13px)/1.45 var(--type-body,var(--ui));padding:24px}
+.n-btn,.n-pill,.n-field,.n-seg button,.n-eyebrow,.n-label,.n-tiny{font-family:inherit}
+.home{max-width:1160px;margin:0 auto;padding:28px 36px 24px}
+.n-h2{font-size:1.69em}
+.n-head h1{margin:0}
+#live-time{font-variant-numeric:lining-nums tabular-nums}
+.search-row{display:flex;gap:10px;margin-top:22px}
+.search-row .n-search{flex:1;min-width:0}
+.search-row .n-field{height:38px;border-radius:12px}
+.hero-halo{display:none}
+/* a colour theme keeps its drifting colours behind the header */
+[data-look=theme] .hero{position:relative;isolation:isolate;overflow:hidden;margin:-12px -20px 0;padding:22px 26px 24px;border-radius:14px}
+[data-look=theme] .hero-halo{display:block;position:absolute;inset:-24%;z-index:-1;filter:blur(42px) saturate(1.22);opacity:0;transition:opacity 3.6s ease-in-out;animation:halo-cycle 22s ease-in-out infinite alternate}
+[data-look=theme] .hero-halo.is-visible{opacity:1}
+[data-look=theme] .hero .n-head>:first-child,[data-look=theme] .hero .n-head>:first-child *{color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.45)}
 @keyframes halo-cycle{
-  0%{transform:scale(1.06) translate3d(-2%,-1%,0) rotate(0deg);filter:blur(42px) saturate(1.18) hue-rotate(0deg)}
-  50%{transform:scale(1.14) translate3d(2%,2%,0) rotate(4deg);filter:blur(46px) saturate(1.3) hue-rotate(42deg)}
-  100%{transform:scale(1.08) translate3d(-1%,3%,0) rotate(-3deg);filter:blur(40px) saturate(1.24) hue-rotate(-32deg)}
+  0%{transform:scale(1.06) translate3d(-2%,-1%,0)}
+  50%{transform:scale(1.14) translate3d(2%,2%,0) rotate(4deg)}
+  100%{transform:scale(1.08) translate3d(-1%,3%,0) rotate(-3deg)}
 }
-.hero-time{position:absolute;top:20px;left:24px;z-index:1;text-align:left;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.35)}
-#live-time{display:block;font:700 clamp(26px,3.2vw,40px)/1.05 var(--type-heading,Georgia,serif);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(to bottom,transparent 40%,color-mix(in srgb,var(--ink),transparent 88%));pointer-events:none}
-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-h1{font:700 clamp(46px,9vw,110px)/1 var(--type-heading,Georgia,serif);letter-spacing:-.05em;margin:0 0 24px}
-h2{font:700 30px var(--type-heading,Georgia,serif);margin:0}
-form{display:flex;gap:10px;flex-wrap:wrap}
-.search-row{position:relative;z-index:1;display:flex;align-items:stretch;justify-content:center;gap:10px;width:100%;max-width:740px;margin:0 auto;flex-wrap:wrap}
-#search{flex:1 1 420px;margin:0;max-width:600px;padding:8px;background:color-mix(in srgb,var(--paper),transparent 6%);backdrop-filter:blur(14px);border:1px solid color-mix(in srgb,var(--paper),transparent 45%);border-radius:16px;box-shadow:0 8px 28px color-mix(in srgb,var(--ink),transparent 84%)}
-#image-search{padding:10px 16px;border-radius:16px;font-weight:650;white-space:nowrap;background:color-mix(in srgb,var(--paper),transparent 10%);backdrop-filter:blur(14px);border:1px solid color-mix(in srgb,var(--paper),transparent 45%);box-shadow:0 8px 28px color-mix(in srgb,var(--ink),transparent 84%)}
-input::placeholder{color:var(--muted,#596962);opacity:1}
-a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
-input{padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper);min-width:0}
-#query{flex:1;border:0;font-weight:600}
-.primary{background:var(--primary-bg,var(--ink));color:var(--primary-text,var(--paper));border-color:var(--primary-bg,var(--ink))}
-section{padding-top:28px}
-.heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
-#items{--fav-cols:5;--fav-rows:3;--fav-icon:112px;--fav-icon-font:56px;--fav-row-h:168px;display:grid;grid-template-columns:repeat(var(--fav-cols),minmax(0,1fr));grid-auto-rows:var(--fav-row-h);gap:12px;padding:4px 2px;list-style:none;max-height:calc(var(--fav-rows) * var(--fav-row-h) + (var(--fav-rows) - 1) * 12px + 8px);overflow-y:auto;scrollbar-width:thin}
-li{position:relative;display:grid;min-height:0;padding:8px;background:var(--soft);border:1px solid var(--line);border-radius:12px;min-width:0}
-li a{color:inherit;text-decoration:none;font-weight:650;overflow-wrap:anywhere}
-.favorite-card{min-height:0;background:transparent;border:0;user-select:none}
+@media(prefers-reduced-motion:reduce){[data-look=theme] .hero-halo{animation:none}}
+section{margin-top:26px}#theme-only{margin-top:22px}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px}
+.heading>div{display:flex;align-items:center;gap:8px}
+#folder-form,#favorite-form{display:flex;gap:8px;margin-top:12px}
+#folder-form .n-field,#favorite-form .n-field{flex:1 1 160px}
+#favorite-form .n-btn,#folder-form .n-btn{height:34px}
+#status{color:var(--muted);margin-top:8px}
+#status:empty{display:none}
+/* favourites */
+#items{--fav-cols:5;--fav-rows:3;--fav-icon:112px;--fav-icon-font:56px;--fav-row-h:168px;display:grid;--most:99;grid-template-columns:repeat(min(var(--fav-cols),var(--most)),minmax(0,1fr));grid-auto-rows:var(--fav-row-h);gap:12px;padding:4px 2px;margin:12px 0 0;list-style:none;max-height:calc(var(--fav-rows) * var(--fav-row-h) + (var(--fav-rows) - 1) * 12px + 8px);overflow-y:auto}
+#items li{position:relative;display:grid;min-width:0;border-radius:14px}
+#items li:hover{background:var(--surface-alt)}
+.favorite-link,.tile-button{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;min-width:0;width:100%;padding:12px 8px 0;text-align:center;color:inherit;text-decoration:none;border:0;background:transparent;border-radius:14px}
+.favorite-link>:last-child,.tile-button>:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.3}
+.favorite-icon,.tile-art{display:grid;place-items:center;position:relative;flex:none;width:var(--fav-icon,112px);height:var(--fav-icon,112px);border-radius:20%;background:var(--quiet);color:var(--muted);font:400 calc(var(--fav-icon-font,56px)*.72)/1 var(--type-heading,var(--serif))}
+/* website icons are drawn for light pages, so they get a light tile in both looks */
+.favorite-icon img{position:absolute;inset:0;width:100%;height:100%;padding:18%;object-fit:contain;background:#f1f3f5;border-radius:inherit}
+.favorite-icon img{box-shadow:inset 0 0 0 1px light-dark(var(--border),transparent)}
+.tile-art{background:var(--well);border:1px solid var(--border)}
+.action-tile .tile-art{background:none;border:1px dashed var(--border-strong)}
+.action-tile .tile-button{color:var(--muted)}
+.tile-art .n-ico{width:30%;height:30%;stroke-width:1.5;color:var(--icon)}
+.action-tile .tile-art .n-ico{width:22%;height:22%;color:var(--muted)}
+.group-name{font-family:var(--group-font,inherit);font-weight:var(--group-weight,400);letter-spacing:var(--group-tracking,normal)}
+.favorite-card{user-select:none}
 .favorite-card .favorite-link{cursor:grab}
+.remove-favorite,.edit-favorite-icon{position:absolute;top:6px;width:26px!important;height:26px!important;opacity:0;pointer-events:none}
+.remove-favorite .n-ico,.edit-favorite-icon .n-ico{width:12px;height:12px}
+.favorite-card:is(:hover,:focus-within) :is(.remove-favorite,.edit-favorite-icon){opacity:1;pointer-events:auto}
+.remove-favorite{right:6px}.edit-favorite-icon{left:6px}
 .favorite-drag-handle{display:none;position:absolute;bottom:0;right:0;width:36px;height:32px;place-items:center;touch-action:none;cursor:grab}
-@media (any-pointer:coarse){
-  .favorite-drag-handle{display:grid}
-}
+@media(any-pointer:coarse){.favorite-drag-handle{display:grid}}
 .favorite-card.dragging{opacity:.22}
-.favorite-card.dragging .favorite-icon{transform:none;box-shadow:none}
-.drag-ghost{position:fixed;z-index:1000;pointer-events:none;margin:0;list-style:none;opacity:.94;transform:scale(1.06);filter:drop-shadow(0 14px 26px rgba(0,0,0,.22))}
+.drag-ghost{position:fixed;z-index:1000;pointer-events:none;list-style:none;opacity:.94;transform:scale(1.04)}
 .drag-ghost :is(.remove-favorite,.edit-favorite-icon,.favorite-drag-handle){display:none}
 body.reordering,body.reordering *{cursor:grabbing!important;user-select:none!important}
-.favorite-link,.tile-button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;min-width:0;width:100%}
-.group-name{font-family:var(--group-font,Outfit,system-ui,sans-serif);font-weight:var(--group-weight,400);letter-spacing:var(--group-tracking,.025em)}
-.folder-tile .group-name,#appearance-preview .preview-folder .group-name{font-size:1.125rem}
-.tile-button{background:transparent;border:0;padding:6px;overflow-wrap:anywhere}
-.tile-symbol{font-size:26px;line-height:1}
-.folder-art{position:relative;display:block;width:52px;height:44px;margin:2px 0 4px;isolation:isolate}
-.folder-art::before{content:"";position:absolute;inset:6px 5px 7px 4px;background:var(--accent);border-radius:6px;clip-path:polygon(0 0,40% 0,53% 22%,100% 22%,100% 100%,0 100%)}
-.folder-art::after{content:"";position:absolute;inset:14px 3px 4px 7px;border:1px solid var(--accent);border-radius:5px 7px 8px 8px;background:linear-gradient(155deg,color-mix(in srgb,var(--accent),var(--paper) 50%),var(--soft) 72%);transform:skew(-8deg);box-shadow:0 3px 6px color-mix(in srgb,var(--ink),transparent 83%)}
-[data-folder-style="outline"] .folder-art::before{background:var(--accent);inset:5px 18px 18px 5px}
-[data-folder-style="outline"] .folder-art::after{background:var(--paper);border:2px solid var(--accent);transform:none;box-shadow:none}
-[data-folder-style="label"] .folder-art::before{background:var(--soft)}
-[data-folder-style="label"] .folder-art::after{background:var(--accent);transform:none}
-[data-folder-style="label"] .folder-mark{background:var(--paper);border:0;border-radius:2px;width:17px;height:8px}
-[data-folder-style="label"] .folder-art-new .folder-mark{background:linear-gradient(var(--paper),var(--paper)) center/2px 10px no-repeat,linear-gradient(var(--paper),var(--paper)) center/10px 2px no-repeat}
-[data-folder-style="classic"] .folder-art::before,[data-folder-style="classic"] .folder-art::after,[data-folder-style="classic"] .folder-mark{display:none}
-[data-folder-style="classic"] .folder-art{font-size:33px;line-height:44px;text-align:center}
-[data-folder-style="classic"] .folder-art::before{content:"📁";display:block;position:static;background:none;clip-path:none}
-[data-folder-style="classic"] .folder-art-new::after{content:"+";display:grid;place-items:center;inset:auto 1px 2px auto;width:16px;height:16px;border:0;border-radius:50%;background:var(--paper);color:var(--ink);font:700 14px var(--type-body);transform:none}
-#appearance-preview .preview-folder{display:flex;align-items:center;gap:8px;margin-top:8px}
-.folder-mark{position:absolute;z-index:1;left:21px;top:24px;width:14px;height:9px;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink);opacity:.75}
-.folder-art-new .folder-mark{left:24px;top:25px;width:11px;height:11px;border:0;opacity:1;background:linear-gradient(var(--ink),var(--ink)) center/2px 10px no-repeat,linear-gradient(var(--ink),var(--ink)) center/10px 2px no-repeat}
-.action-tile{border-style:dashed}
-.remove-favorite,.edit-favorite-icon{position:absolute;top:5px;z-index:1;opacity:0;pointer-events:none}
-.favorite-card:is(:hover,:focus-within) :is(.remove-favorite,.edit-favorite-icon){opacity:1;pointer-events:auto}
-.remove-favorite{right:5px}
-.edit-favorite-icon{left:5px}
-#favorite-icon-dialog{width:min(calc(100% - 28px),420px);padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink)}
-#favorite-icon-dialog::backdrop{background:#10252566}
-#favorite-icon-dialog input[type=text]{width:100%;margin-top:5px}
-#icon-paste{display:grid;justify-items:center;gap:10px;margin:14px 0;padding:18px;border:1px dashed var(--accent);border-radius:12px;background:var(--soft);text-align:center}
-#icon-paste:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+/* folder pictures for colour themes (Appearance); Nour's own look uses the line icon */
+.folder-art{position:relative;display:block;width:52px;height:44px;isolation:isolate}
+.folder-art::before{content:"";position:absolute;inset:6px 5px 7px 4px;background:var(--focus);border-radius:6px;clip-path:polygon(0 0,40% 0,53% 22%,100% 22%,100% 100%,0 100%)}
+.folder-art::after{content:"";position:absolute;inset:14px 3px 4px 7px;border:1px solid var(--focus);border-radius:5px 7px 8px 8px;background:linear-gradient(155deg,color-mix(in srgb,var(--focus),var(--paper) 50%),var(--soft) 72%);transform:skew(-8deg)}
+.folder-mark{position:absolute;z-index:1;left:21px;top:24px;width:14px;height:9px;border-top:2px solid var(--text);border-bottom:2px solid var(--text);opacity:.75}
+[data-folder-style=outline] .folder-art::before{inset:5px 18px 18px 5px}
+[data-folder-style=outline] .folder-art::after{background:var(--surface);border-width:2px;transform:none}
+[data-folder-style=label] .folder-art::before{background:var(--quiet-hover)}
+[data-folder-style=label] .folder-art::after{background:var(--focus);transform:none}
+[data-folder-style=label] .folder-mark{background:var(--paper);border:0;border-radius:2px;width:17px;height:8px}
+[data-folder-style=classic] :is(.folder-art::after,.folder-mark){display:none}
+[data-folder-style=classic] .folder-art::before{content:"📁";position:static;display:block;background:none;clip-path:none;font-size:33px;line-height:44px;text-align:center}
+[data-folder-style=line] .folder-tile .folder-art,#appearance-preview[data-folder-style=line] .folder-art{display:none}
+:root:not([data-folder-style=line]) .folder-tile .tile-art .n-ico{display:none}
+/* history and the grid sliders, at the foot of the card */
+.foot{display:flex;align-items:flex-start;justify-content:space-between;gap:28px;margin-top:22px;padding-top:18px;border-top:1px solid var(--border)}
+#history{flex:1;min-width:0}
+#history summary{display:inline-flex;align-items:center;gap:8px;cursor:pointer;list-style:none;border-radius:6px;padding:4px 6px 4px 0}
+#history summary .n-ico{width:12px;height:12px;transition:transform .15s}
+#history[open] summary .n-ico{transform:rotate(90deg)}
+#history-status{color:var(--muted);margin:8px 0}
+#history-status:empty{display:none}
+#history-list{list-style:none;padding:0;margin:8px 0 12px;max-height:320px;overflow:auto}
+#history-list li{display:flex;align-items:center;gap:12px;min-height:30px;padding:0 12px;border-radius:8px}
+#history-list li:hover{background:var(--surface-alt)}
+#history-list a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none}
+#history-list time{color:var(--muted);font-size:.923em;white-space:nowrap}
+.grid-sliders{display:flex;gap:22px;flex:none}
+.slider-control{display:flex;align-items:center;gap:10px;height:26px}
+.slider-control strong{min-width:14px;font-size:12.5px;font-variant-numeric:tabular-nums}
+input[type=range]{appearance:none;width:96px;height:18px;margin:0;background:transparent;cursor:pointer;border-radius:9px}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:var(--border-strong)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5.5px;border-radius:50%;background:var(--accent);border:0}
+/* dialogs */
+dialog{color:var(--text);padding:28px 32px 26px;width:min(calc(100% - 32px),480px);max-height:calc(100dvh - 32px);overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog .n-label{display:block;margin:20px 0 8px}
+.dialog-foot{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:24px}
+.dialog-foot .n-pill:first-child:not(:nth-last-child(2)){margin-right:auto}
+.line{display:flex;gap:8px;flex-wrap:wrap}
+dialog p[role=status]{color:var(--muted);margin-top:12px}
+dialog p[role=status]:empty{display:none}
+#cloud-account{border:0;padding:0;margin:0;min-width:0}
+#cloud-account p:not([role]){color:var(--muted);margin-bottom:12px}
+#cloud-account[disabled]{opacity:.6}
+#appearance-dialog{width:min(calc(100% - 32px),820px)}
+.appearance-layout{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+.appearance-fields .n-label:first-child{margin-top:20px}
+.field-row{display:grid;grid-template-columns:112px 1fr;align-items:center;gap:10px;margin-bottom:8px}
+#appearance-colors{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;border:0;margin:0;padding:0}
+#appearance-colors legend{padding:0}
+.color-field{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px}
+input[type=color]{appearance:none;width:34px;height:22px;padding:0;border:1px solid var(--border-strong);border-radius:7px;background:none;cursor:pointer;overflow:hidden;flex:none}
+input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-webkit-color-swatch{border:0}
+#appearance-preview{padding:18px;color:var(--text);font:400 var(--type-size,13px)/1.45 var(--type-body,var(--ui));background:var(--workspace)}
+#appearance-preview .n-panel{padding:16px}
+#appearance-preview .preview-search{display:flex;gap:8px;margin-top:10px}
+#appearance-preview .preview-search .n-pill{height:34px;padding:0 18px}
+.preview-row{display:flex;align-items:center;gap:10px;height:34px}
+.preview-row .n-ico{color:var(--icon)}
+#appearance-preview .n-label{margin:16px 0 6px}
+#appearance-preview .folder-art{zoom:.6}
+:root .preview-folder .n-ico{display:none}
+#appearance-preview[data-folder-style=line] .preview-folder .n-ico{display:block}
+#website-text-preview{font-family:var(--website-font,system-ui,sans-serif);font-weight:var(--website-weight,400);font-size:15px}
+#favorite-icon-dialog{width:min(calc(100% - 28px),440px)}
+#icon-paste{display:grid;justify-items:center;gap:12px;margin:16px 0;padding:20px;text-align:center;color:var(--muted);cursor:default}
 #icon-preview .favorite-icon{width:96px;height:96px}
-#icon-edit-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
-#icon-edit-status:empty{display:none}
-#folder-controls{margin-top:12px}
-#folder-form,#favorite-form{padding-top:13px}
-form[hidden]{display:none}
-.favorite-icon{display:grid;place-items:center;position:relative;flex:none;width:var(--fav-icon,112px);height:var(--fav-icon,112px);border-radius:22%;background:var(--paper);font-size:var(--fav-icon-font,56px);box-shadow:0 6px 18px color-mix(in srgb,var(--ink),transparent 88%),0 1px 3px color-mix(in srgb,var(--ink),transparent 90%);transition:transform .16s ease,box-shadow .16s ease}
-.favorite-link:hover .favorite-icon{transform:translateY(-3px);box-shadow:0 10px 24px color-mix(in srgb,var(--ink),transparent 84%),0 2px 6px color-mix(in srgb,var(--ink),transparent 88%)}
-.favorite-icon img{position:absolute;inset:0;width:100%;height:100%;padding:12px;object-fit:contain;background:var(--paper);border-radius:inherit}
-li a:hover{text-decoration:underline}
-li button{padding:4px 9px}
-#favorite-form{padding:13px 0 0} #favorite-form[hidden]{display:none}
-#favorite-form input{flex:1 1 160px}
-#status:empty{display:none}
+kbd{font:inherit;font-weight:700}
+@media(max-width:760px){body{padding:10px}.home{padding:20px}.n-head,.foot,.search-row{flex-wrap:wrap}.search-row .n-search{flex-basis:100%}.appearance-layout{grid-template-columns:1fr}.grid-sliders{flex:1 1 100%;flex-wrap:wrap}#items{--most:4}}
+@media(max-width:600px){#items{--most:3}}
+@media(max-width:460px){#items{--most:2}}
 </style>
-<header><a href="#" aria-label="Nour Browser home">Nour Browser</a><div class="toolbar"><details class="edit-menu" id="edit-menu"><summary>Edit</summary><div class="edit-actions"><button id="open-appearance" type="button">Appearance</button><button id="open-account" type="button">Account</button><button id="clear-history" type="button">Clear history</button></div></details><select id="theme" aria-label="Theme preset"><option value="pine">Pine &amp; Paper</option><option value="blue">Navy &amp; Mist</option></select></div></header>
-<div class="home-layout">
-<main class="home-main">
+<svg class="defs" aria-hidden="true">
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19Z"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 18V6a2 2 0 0 1 2-2h4l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+<symbol id="i-new-folder" viewBox="0 0 24 24"><path d="M3 18V6a2 2 0 0 1 2-2h4l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM12 10.5v6M9 13.5h6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.5-4.5"/></symbol>
+<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.2"/><path d="M4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.7 2.9 5.9 6.5 1-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.6l6.5-1Z"/></symbol>
+</svg>
+<main class="n-card home">
 <div class="hero">
 <div class="hero-halo is-visible" id="hero-halo-a" aria-hidden="true"></div>
 <div class="hero-halo" id="hero-halo-b" aria-hidden="true"></div>
-<div class="hero-time" aria-live="off"><time id="live-time"></time></div>
+<div class="n-head">
+<div>
 <h1 class="sr-only">Nour Browser</h1>
-<div class="search-row">
-<form id="search" action="https://www.google.com/search" method="get" target="_blank">
-<input type="search" name="q" id="query" aria-label="Search the web or enter a URL" placeholder="Search the web or enter a URL" required>
-<button class="primary">Search</button>
-</form>
-<button id="image-search" type="button">Image search</button>
+<div class="n-eyebrow"><span id="live-weekday"></span> · <span id="live-date"></span></div>
+<div class="n-title"><time id="live-time"></time></div>
+<div class="n-sub">Search the web, or open a favourite.</div>
 </div>
+<div class="n-head-tools">
+<div class="n-seg" role="group" aria-label="Look"><button type="button" data-look-to="auto" title="Light or dark, as Windows is set">Auto</button><button type="button" data-look-to="light">Light</button><button type="button" data-look-to="dark">Dark</button></div>
+<button id="open-appearance" class="n-round" type="button" aria-label="Appearance" title="Appearance…"><svg class="n-ico" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button id="open-account" class="n-round" type="button" aria-label="Account" title="Account…"><svg class="n-ico" aria-hidden="true"><use href="#i-user"/></svg></button>
+</div>
+</div>
+<form id="search" class="search-row" action="https://www.google.com/search" method="get" target="_blank">
+<label class="n-search"><svg class="n-ico" aria-hidden="true"><use href="#i-search"/></svg><input type="search" class="n-field" name="q" id="query" aria-label="Search the web or enter an address" placeholder="Search the web or enter an address" required></label>
+<button id="image-search" class="n-pill" type="button">Image search</button>
+<button class="n-pill n-main">Search</button>
+</form>
 </div>
 <section aria-labelledby="favorites-title">
-<div class="heading"><h2 id="favorites-title">Favorites</h2><button id="add" aria-expanded="false" aria-controls="favorite-form">＋ Add favorite</button></div>
+<div class="heading"><div><button id="back" class="n-round" type="button" aria-label="All favourites" title="All favourites"><svg class="n-ico" style="transform:scaleX(-1)" aria-hidden="true"><use href="#i-chevron"/></svg></button><h2 id="favorites-title" class="n-h2">Favourites</h2></div><button id="add" class="n-btn" aria-expanded="false" aria-controls="favorite-form"><svg class="n-ico" style="width:13px;height:13px" aria-hidden="true"><use href="#i-plus"/></svg>Add favourite</button></div>
 <form id="favorite-form" hidden>
-<input id="title" aria-label="Favorite name" placeholder="Name">
-<input id="address" aria-label="Website address" placeholder="Website address" required>
-<button class="primary">Save</button>
+<input id="title" class="n-field" aria-label="Favourite name" placeholder="Name">
+<input id="address" class="n-field" aria-label="Website address" placeholder="Website address" required>
+<button class="n-btn">Save</button>
 </form>
 <form id="folder-form" hidden>
-<input id="folder-name" aria-label="Folder name" placeholder="Folder name" required>
-<button class="primary">Create folder</button>
-<button type="button" id="cancel-folder">Cancel</button>
+<input id="folder-name" class="n-field" aria-label="Folder name" placeholder="Folder name" required>
+<button class="n-btn">Create folder</button>
+<button type="button" id="cancel-folder" class="n-btn">Cancel</button>
 </form>
-<div id="folder-controls" hidden><button id="back">← All favorites</button></div>
 <p id="status" role="status"></p>
 <ul id="items"></ul>
 </section>
-<section aria-label="Browsing history">
-<details id="history"><summary>History · Last 7 days</summary>
+<div class="foot">
+<details id="history"><summary class="n-label"><svg class="n-ico" aria-hidden="true"><use href="#i-chevron"/></svg>History · Last 7 days</summary>
 <p id="history-status" role="status"></p>
 <ul id="history-list"></ul>
+<button id="clear-history" class="n-btn" type="button">Clear history…</button>
 </details>
-</section>
+<div class="grid-sliders" role="group" aria-label="Favourites grid">
+<label class="slider-control"><span class="n-label">Columns</span><input id="grid-cols" type="range" min="2" max="10" step="1" value="5"><strong id="grid-cols-value">5</strong></label>
+<label class="slider-control"><span class="n-label">Rows</span><input id="grid-rows" type="range" min="1" max="8" step="1" value="3"><strong id="grid-rows-value">3</strong></label>
+</div>
+</div>
 </main>
-<aside class="home-side" aria-label="Date and layout controls">
-<div class="date-card" aria-live="off">
-<div id="live-weekday"></div>
-<div id="live-date"></div>
-<div id="live-year"></div>
-</div>
-<div class="grid-sliders" aria-label="Favorites grid layout">
-<div class="grid-sliders-title">Favorites grid</div>
-<label class="slider-control">
-<span>X · Columns <strong id="grid-cols-value">5</strong></span>
-<input id="grid-cols" type="range" min="2" max="10" step="1" value="5" aria-label="Columns (X)">
-</label>
-<label class="slider-control">
-<span>Y · Rows <strong id="grid-rows-value">3</strong></span>
-<input id="grid-rows" type="range" min="1" max="8" step="1" value="3" aria-label="Rows (Y)">
-</label>
-</div>
-</aside>
-</div>
-<dialog id="favorite-icon-dialog" aria-labelledby="icon-edit-title">
-<h2 id="icon-edit-title">Edit favorite</h2>
-<label for="icon-edit-name">Website name</label>
-<input id="icon-edit-name" type="text" placeholder="Website name" required>
-<div id="icon-paste" tabindex="0" aria-label="Paste a copied image here">
+<dialog id="favorite-icon-dialog" class="n-card" aria-labelledby="icon-edit-title">
+<div class="n-head"><div><div class="n-eyebrow">Nour Browser · Favourites</div><h2 id="icon-edit-title" class="n-title">Edit favourite</h2><p class="n-sub">Change its name, or paste a picture to use as its icon.</p></div></div>
+<label class="n-label" for="icon-edit-name">Name</label>
+<input id="icon-edit-name" class="n-field" type="text" placeholder="Website name" required>
+<div id="icon-paste" class="n-well" tabindex="0" aria-label="Paste a copied image here">
 <div id="icon-preview"></div>
 <span>Click here, then press <kbd>Ctrl+V</kbd> to paste a copied image.</span>
 </div>
-<label><input id="trim-icon-background" type="checkbox" checked disabled> Remove white background</label>
+<label class="n-check"><input id="trim-icon-background" type="checkbox" checked disabled> Remove the white background</label>
 <p id="icon-edit-status" role="status"></p>
-<div id="icon-edit-actions">
-<button id="reset-favorite-icon" type="button">Use website icon</button>
-<button id="cancel-favorite-icon" type="button">Cancel</button>
-<button id="save-favorite-icon" type="button" class="primary">Save</button>
+<div class="dialog-foot">
+<button id="reset-favorite-icon" class="n-pill" type="button">Use website icon</button>
+<button id="cancel-favorite-icon" class="n-pill" type="button">Cancel</button>
+<button id="save-favorite-icon" type="button" class="n-pill n-main">Save</button>
 </div>
 </dialog>
-<dialog id="account-dialog" aria-labelledby="account-title">
-<div class="heading"><h2 id="account-title">Account</h2><button id="close-account" type="button">Close</button></div>
-<p>Profiles save favorites, folders, theme, and passwords on this device.</p>
-<label for="profile-select">Current profile</label>
-<select id="profile-select"></select>
-<form id="profile-form">
-<input id="profile-name" aria-label="New profile name" placeholder="New profile name" maxlength="50" required>
-<button class="primary">Create profile</button>
+<dialog id="account-dialog" class="n-card" aria-labelledby="account-title">
+<div class="n-head"><div><div class="n-eyebrow">Nour Browser · Account</div><h2 id="account-title" class="n-title">Account</h2><p class="n-sub">A profile keeps its own favourites, folders, theme and passwords on this PC.</p></div>
+<div class="n-head-tools"><button id="close-account" class="n-round" type="button" aria-label="Close" title="Close (Esc)"><svg class="n-ico" style="width:14px;height:14px" aria-hidden="true"><use href="#i-x"/></svg></button></div></div>
+<label class="n-label" for="profile-select">Current profile</label>
+<select id="profile-select" class="n-field"></select>
+<label class="n-label" for="profile-name">New profile</label>
+<form id="profile-form" style="display:flex;gap:8px">
+<input id="profile-name" class="n-field" placeholder="Profile name" maxlength="50" required>
+<button class="n-btn" style="height:34px">Create profile</button>
 </form>
 <p id="account-status" role="status"></p>
 <fieldset id="cloud-account" hidden>
-<legend>Google Drive and passwords</legend>
-<button id="open-password-vault" type="button">Saved passwords</button>
-<p>Back up favorites, folders, appearance, and saved passwords for the selected profile. On another PC, connect Google Drive with the same profile name to bring them all back.</p>
-<button id="select-drive-config" type="button">Select OAuth JSON</button>
-<button id="connect-drive" type="button">Connect Google Drive</button>
-<button id="backup-drive" type="button">Back up profile</button>
-<button id="restore-drive" type="button">Restore profile</button>
+<div class="n-label">Passwords and Google Drive</div>
+<p>Back up this profile's favourites, folders, theme and saved passwords. On another PC, connect Google Drive with the same profile name to bring them all back.</p>
+<div class="line">
+<button id="open-password-vault" class="n-btn" type="button">Saved passwords…</button>
+<button id="connect-drive" class="n-btn" type="button">Connect Google Drive…</button>
+<button id="backup-drive" class="n-btn" type="button">Back up profile</button>
+<button id="restore-drive" class="n-btn" type="button">Restore profile</button>
+<button id="select-drive-config" class="n-btn" type="button">Choose OAuth JSON…</button>
+</div>
 <p id="cloud-status" role="status"></p>
 </fieldset>
 </dialog>
-<dialog id="appearance-dialog" aria-labelledby="appearance-title">
-<h2 id="appearance-title">Appearance</h2>
+<dialog id="appearance-dialog" class="n-card" aria-labelledby="appearance-title">
+<div class="n-head"><div><div class="n-eyebrow">Nour Browser · Appearance</div><h2 id="appearance-title" class="n-title">Appearance</h2><p class="n-sub">Choose how Nour Browser looks, and the text on websites. Nothing changes until you save.</p></div></div>
 <div class="appearance-layout">
 <div class="appearance-fields">
-<label>Theme preset<select id="appearance-preset"></select></label>
-<fieldset id="appearance-colors"><legend>Colors</legend></fieldset>
-<label>Folder icon<select id="appearance-folder-style"></select></label>
-<label>Group font<select id="appearance-group-font"></select></label>
-<label>Interface font<select id="appearance-font"></select></label>
-<label>Heading font<select id="appearance-heading"></select></label>
-<label>Text size <input id="appearance-size" type="number" min="12" max="24" step="1" required></label>
-<fieldset class="website-font-fields" id="website-font-fields">
-<legend>Website body text</legend>
-<label>Font<select id="website-body-font"></select></label>
-<label>Weight<select id="website-body-weight"></select></label>
-</fieldset>
+<label class="n-label" for="appearance-preset">Look</label>
+<select id="appearance-preset" class="n-field"></select>
+<div id="theme-only">
+<fieldset id="appearance-colors"><legend class="n-label">Colours</legend></fieldset>
+<label class="field-row" style="margin-top:12px">Folder icon<select id="appearance-folder-style" class="n-field"></select></label>
 </div>
-<div id="appearance-preview" aria-label="Live appearance preview">
-<div class="preview-hero"><strong class="preview-title">Nour Browser</strong><input aria-label="Sample search field" placeholder="Search the web" readonly><button class="primary" type="button" inert>Search</button></div>
-<h3>Favorites</h3><div class="preview-favorite">★ Google</div><div class="preview-favorite preview-folder"><span class="folder-art" aria-hidden="true"><span class="folder-mark"></span></span><span class="group-name">Reading</span></div>
-<h3>Website text preview</h3>
+<div class="n-label">Text in Nour Browser</div>
+<label class="field-row">Interface<select id="appearance-font" class="n-field"></select></label>
+<label class="field-row">Titles<select id="appearance-heading" class="n-field"></select></label>
+<label class="field-row">Folder names<select id="appearance-group-font" class="n-field"></select></label>
+<label class="field-row">Size, 16 is normal<input id="appearance-size" class="n-field" type="number" min="12" max="24" step="1" required></label>
+<div class="n-label">Text on websites</div>
+<label class="field-row">Font<select id="website-body-font" class="n-field"></select></label>
+<label class="field-row">Weight<select id="website-body-weight" class="n-field"></select></label>
+</div>
+<div>
+<div class="n-label">Preview</div>
+<div id="appearance-preview" class="look n-well" aria-label="Preview">
+<div class="n-panel">
+<div class="n-h2">Nour Browser</div>
+<div class="preview-search"><input class="n-field" aria-label="Sample search field" placeholder="Search the web" readonly tabindex="-1"><button class="n-pill n-main" type="button" inert>Search</button></div>
+<div class="n-label">Favourites</div>
+<div class="preview-row"><svg class="n-ico" aria-hidden="true"><use href="#i-star"/></svg>Project Gutenberg</div>
+<div class="preview-row preview-folder"><svg class="n-ico" aria-hidden="true"><use href="#i-folder"/></svg><span class="folder-art" aria-hidden="true"><span class="folder-mark"></span></span><span class="group-name">Reading</span></div>
+</div>
+<div class="n-label">Text on websites</div>
 <p id="website-text-preview">The quick brown fox jumps over the lazy dog.<br><span dir="rtl" lang="ar">مرحباً بك في متصفح نور — تجربة قراءة عربية واضحة.</span></p>
 </div>
 </div>
+</div>
 <p id="appearance-status" role="status"></p>
-<div class="appearance-footer"><button id="cancel-appearance">Cancel</button><button id="save-appearance" class="primary">Save appearance</button></div>
+<div class="dialog-foot"><button id="cancel-appearance" class="n-pill" type="button">Cancel</button><button id="save-appearance" class="n-pill n-main" type="button">Save</button></div>
 </dialog>
 <script src="home.js"></script>
 </html>

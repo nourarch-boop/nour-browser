@@ -1,4 +1,4 @@
-const {app, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, session} = require('electron');
+const {app, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeTheme, session} = require('electron');
 const path = require('node:path');
 const drive = require('./drive.cjs');
 // vault.cjs: only to move passwords saved the old way (behind a passphrase) to the new store
@@ -76,7 +76,35 @@ let downloadsPosition;
 let downloadsPinned = false;
 let youtubePicker;
 let websiteStylesheet = '';
-let chromeColors;
+// The look chosen on Home. Nour's own look (Auto, Light, Dark) is in nour.css, which every
+// local page loads and which follows nativeTheme. A colour theme is worn on top of it: its
+// colours are given to the toolbar, Downloads, VPN, Torrents… as they load and when it changes.
+let themeColors;
+const worn = new WeakMap();
+function dress(contents) {
+  if (contents.isDestroyed() || contents === home?.webContents || contents.session !== session.defaultSession) return;
+  const previous = worn.get(contents);
+  const css = themeColors && ':root{color-scheme:' + themeColors.scheme + ';'
+    + themeColors.roles.map(([role,color]) => '--' + role + ':' + color).join(';') + '}';
+  worn.set(contents,(async () => {
+    const key = await previous;
+    if (key) await contents.removeInsertedCSS(key);
+    return css ? contents.insertCSS(css) : '';
+  })().catch(() => ''));
+}
+app.on('web-contents-created',(_event,contents) => contents.on('dom-ready',() => {
+  worn.delete(contents);
+  dress(contents);
+}));
+const isDark = () => themeColors ? themeColors.scheme === 'dark' : nativeTheme.shouldUseDarkColors;
+const surfaceColor = () => isDark() ? '#323232' : '#ffffff';
+// Windows draws the minimise, maximise and close buttons over the toolbar's first row
+const windowButtons = () => ({color:'#00000000',symbolColor:isDark() ? '#d6d6d6' : '#3a4047',height:39});
+function refreshLook() {
+  for (const contents of require('electron').webContents.getAllWebContents()) dress(contents);
+  if (window && !window.isDestroyed()) window.setTitleBarOverlay?.(windowButtons());
+}
+nativeTheme.on('updated',refreshLook);
 let addressSuggestionHeight = 0;
 const websiteFonts = {
   system:'system-ui,sans-serif',
@@ -161,7 +189,8 @@ async function publishState() {
   if (version !== stateVersion || window.isDestroyed()) return;
   const navigation = tab.view?.webContents.navigationHistory;
   window.webContents.send('browser:state', {
-    tabs:tabs.map(item => ({id:item.id, title:item.atHome ? 'Home' : item.title || item.pending || 'Loading…'})),
+    version:app.getVersion(),
+    tabs:tabs.map(item => ({id:item.id, home:item.atHome, title:item.atHome ? 'Home' : item.title || item.pending || 'Loading…'})),
     active:tab.id, url, saved, torrentsAvailable:Boolean(torrents),
     back:!tab.atHome && Boolean(tab.view),
     forward:tab.atHome ? Boolean(tab.view) : Boolean(navigation?.canGoForward())
@@ -172,8 +201,8 @@ async function publishState() {
 const fullscreenHintPage = 'data:text/html;charset=utf-8,' + encodeURIComponent(
   '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">'
   + '<style>html,body{margin:0;height:100%;background:transparent;display:grid;place-items:center;'
-  + 'font:600 14px system-ui,sans-serif;user-select:none}div{padding:10px 18px;border-radius:999px;'
-  + 'background:rgba(18,22,30,.88);color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.35)}</style>'
+  + 'font:13px Inter,"Segoe UI Variable Text","Segoe UI",sans-serif;user-select:none}div{padding:10px 18px;border-radius:999px;'
+  + 'background:rgba(42,42,42,.95);color:#fff;box-shadow:0 3px 20px rgba(0,0,0,.4)}</style>'
   + '<div>Press Esc to exit full screen</div>');
 let fullscreenHint;
 let fullscreenHintTimer;
@@ -358,8 +387,8 @@ function showYouTubePicker(address = addressOf(activeTab)) {
     return;
   }
   const dialog = new BrowserWindow({
-    parent:window,modal:true,show:false,width:480,height:520,minWidth:400,minHeight:380,
-    autoHideMenuBar:true,title:'Download video · Nour Browser',backgroundColor:'#10203a',
+    parent:window,modal:true,show:false,width:500,height:520,minWidth:400,minHeight:380,
+    titleBarStyle:'hidden',title:'Download video · Nour Browser',backgroundColor:surfaceColor(),
     webPreferences:{...preferences,preload:path.join(__dirname,'youtube-preload.cjs')}
   });
   const directory = youtube.dateDirectory(app.getPath('documents'));
@@ -543,11 +572,11 @@ async function showPageContextMenu(contents, params) {
   if (!canShowContextMenu(contents)) return;
   const items = [];
   if (torrents && isMagnet(params.linkURL)) {
-    items.push({label:'Open Magnet in Torrents',click:() => torrents?.offerMagnet(params.linkURL)},{type:'separator'});
+    items.push({label:'Open magnet in Torrents',click:() => torrents?.offerMagnet(params.linkURL)},{type:'separator'});
   }
   const link = webAddress(params.linkURL);
   if (link) {
-    items.push({label:'Open Link in New Tab',click:() => newTab(link)},{type:'separator'});
+    items.push({label:'Open link in new tab',click:() => newTab(link)},{type:'separator'});
   }
   const selected = Boolean(params.selectionText?.trim());
   const edit = params.editFlags || {};
@@ -570,8 +599,8 @@ async function showPageContextMenu(contents, params) {
   });
   items.push(
     {type:'separator'},
-    {label:'New Tab',click:() => newTab()},
-    {label:'Change Theme',submenu:themeOptions}
+    {label:'New tab',click:() => newTab()},
+    {label:'Change theme',submenu:themeOptions}
   );
   if (!params.isEditable && selected) {
     items.push({type:'separator'});
@@ -718,7 +747,8 @@ function createWindow() {
   window = new BrowserWindow({
     width:1180,height:820,minWidth:390,minHeight:460,
     show:!smokeTest || testWindowMode || process.argv.includes('--test-video') || process.argv.includes('--test-youtube-picker'),
-    title:'Nour Browser',icon:appIcon,backgroundColor:'#f6f2e9',
+    title:'Nour Browser',icon:appIcon,backgroundColor:surfaceColor(),
+    titleBarStyle:'hidden',titleBarOverlay:windowButtons(),
     webPreferences:{...preferences,preload:chromePreload}
   });
   if (!smokeTest || testWindowMode) window.maximize();
@@ -773,15 +803,16 @@ function createWindow() {
   return Promise.all([homeReady,window.loadFile(chromePage),downloadsView.webContents.loadFile(downloadsPage)]);
 }
 
-ipcMain.on('website-typography', (event,font,weight,colors) => {
+ipcMain.on('website-typography', (event,font,weight,colors,look) => {
   if (event.sender !== home?.webContents || event.senderFrame?.url !== require('node:url').pathToFileURL(homePage).href) return;
   if ((font !== 'default' && !Object.hasOwn(websiteFonts,font))
       || !['default','400','600','700'].includes(weight)) return;
-  const roles = ['ink','paper','soft','line','accent','control-text'];
-  if (roles.every(role => typeof colors?.[role] === 'string' && /^#[a-f0-9]{6}$/i.test(colors[role]))) {
-    chromeColors = Object.fromEntries(roles.map(role => [role,colors[role]]));
-    if (!window.isDestroyed()) window.webContents.send('browser:chrome-theme',chromeColors);
-  }
+  const roles = Object.entries(colors || {}).filter(([role,color]) => /^[a-z-]{1,20}$/.test(role)
+    && typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color));
+  themeColors = look === 'theme-light' || look === 'theme-dark' ? {scheme:look.slice(6),roles} : undefined;
+  // Light and Dark reach websites too, as in other browsers; Auto and colour themes leave them to Windows
+  nativeTheme.themeSource = look === 'light' || look === 'dark' ? look : 'system';
+  refreshLook();
   const rules = [];
   if (font !== 'default') rules.push('font-family:' + websiteFonts[font] + ' !important');
   if (weight !== 'default') rules.push('font-weight:' + weight + ' !important');
@@ -922,7 +953,7 @@ async function showPasswordManager(profile) {
   }
   const dialogWindow = new BrowserWindow({
     parent:window,modal:true,show:false,width:600,height:560,minWidth:420,minHeight:360,
-    title:'Nour Browser · Saved passwords',autoHideMenuBar:true,
+    title:'Nour Browser · Saved passwords',titleBarStyle:'hidden',backgroundColor:surfaceColor(),
     webPreferences:{...preferences,preload:passwordsPreload}
   });
   const manager = {dialogWindow,profile,records:[],never:[]};
@@ -1149,6 +1180,8 @@ ipcMain.on('torrent:magnet-link',(event,url) => {
     torrents?.offerMagnet(url,true);
 });
 ipcMain.on('browser:action', (event, action, value) => {
+  // a last message can arrive while the window is closing
+  if (!window || window.isDestroyed()) return;
   const onCard = event.sender === downloadsView?.webContents;
   if (!onCard && event.sender !== window?.webContents) return;
   try {
@@ -1189,7 +1222,11 @@ ipcMain.on('browser:action', (event, action, value) => {
     }
     void publishState();
     downloads.refresh();
-    if (chromeColors) window.webContents.send('browser:chrome-theme',chromeColors);
+  }
+  if (action === 'menu' && Number.isFinite(value?.x) && Number.isFinite(value?.y)) {
+    const menu = Menu.getApplicationMenu();
+    const chosen = menu.items.find(item => item.label === value.name);
+    (chosen?.submenu || menu).popup({window,x:Math.round(value.x),y:Math.round(value.y)});
   }
   if (action === 'vpn') vpn?.show();
   if (action === 'vpn:quick') void vpn?.quickConnect();
@@ -1268,9 +1305,9 @@ app.whenReady().then(async () => {
   webSession.setPermissionCheckHandler((_contents,permission) => allowedWebPermissions.has(permission));
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'File',submenu:[
-      {label:'New Tab',accelerator:'Ctrl+T',click:() => newTab()},
-      ...(torrents ? [{id:'open-torrent',label:'Open Torrent File…',accelerator:'Ctrl+O',click:() => torrents.present({browse:true})}] : []),
-      {label:'Close Tab',accelerator:'Ctrl+W',click:() => closeTab(activeTab)},
+      {label:'New tab',accelerator:'Ctrl+T',click:() => newTab()},
+      ...(torrents ? [{id:'open-torrent',label:'Open torrent file…',accelerator:'Ctrl+O',click:() => torrents.present({browse:true})}] : []),
+      {label:'Close tab',accelerator:'Ctrl+W',click:() => closeTab(activeTab)},
       {label:'Quit Nour Browser',accelerator:'Ctrl+Q',click:() => window.close()}
     ]},
     {role:'editMenu'},
@@ -1278,10 +1315,10 @@ app.whenReady().then(async () => {
       ...(vpn ? [{id:'view-vpn',label:'Browser VPN…',accelerator:'Ctrl+Shift+U',click:()=>vpn.show()}] : []),
       ...(torrents ? [{id:'view-torrents',label:'Torrents',accelerator:'Ctrl+Shift+J',click:() => torrents.present()}] : []),
       {label:'Downloads',accelerator:'Ctrl+J',click:() => toggleDownloads().catch(console.error)},
-      {id:'toggle-browser-fullscreen',label:'Toggle Fullscreen',accelerator:'F11',click:toggleBrowserFullscreen}
+      {id:'toggle-browser-fullscreen',label:'Full screen',accelerator:'F11',click:toggleBrowserFullscreen}
     ]},
     {label:'Navigate',submenu:[
-      {label:'Add to Favorites',accelerator:'Ctrl+B',click:() => bookmark().catch(console.error)},
+      {label:'Add to favourites',accelerator:'Ctrl+B',click:() => bookmark().catch(console.error)},
       {label:'Home',accelerator:'Ctrl+Shift+H',click:() => pageHistory('home')},
       {label:'Back',accelerator:'Alt+Left',click:() => pageHistory('back')},
       {label:'Forward',accelerator:'Alt+Right',click:() => pageHistory('forward')},
@@ -1335,7 +1372,7 @@ app.whenReady().then(async () => {
     })()`);
     assert.equal(results.outfit,'loaded');
     assert.equal(results.caprasimo,'loaded');
-    assert.match(results.defaultFont,/Outfit/);
+    assert.match(results.defaultFont,/Inter/);
     for (const value of [results.preview,results.folder,results.headingFont]) assert.match(value,/Caprasimo/);
     assert.equal(results.saved,'caprasimo');
     console.log('Both bundled group fonts loaded, previewed, and saved correctly.');
@@ -1391,24 +1428,24 @@ app.whenReady().then(async () => {
       Menu.prototype.popup = function () {items=this.items;};
       await showPageContextMenu(contents,{isEditable:false,selectionText:'Nour Browser'});
       assert.deepEqual(items.map(item => item.label).filter(Boolean),
-        ['Copy','New Tab','Change Theme','Search Google','Search YouTube','Search Google Images','Search Google Maps','Translate with Google','Search Wikipedia']);
+        ['Copy','New tab','Change theme','Search Google','Search YouTube','Search Google Images','Search Google Maps','Translate with Google','Search Wikipedia']);
       await showPageContextMenu(contents,{isEditable:false,selectionText:''});
-      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Copy','New Tab','Change Theme']);
+      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Copy','New tab','Change theme']);
       assert.equal(items[0].enabled,false);
-      const themeItem = items.find(item => item.label === 'Change Theme');
+      const themeItem = items.find(item => item.label === 'Change theme');
       const blue = themeItem.submenu.getMenuItemById('blue');
       await blue.click();
       assert.equal(await home.webContents.executeJavaScript('desktopThemeMenu().active'),'blue');
       assert.equal(await window.webContents.executeJavaScript("getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()"),'#f3f7fd');
       await showPageContextMenu(contents,{isEditable:true,selectionText:'private',editFlags:{canCut:true,canCopy:true,canPaste:true}});
-      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Cut','Copy','Paste','New Tab','Change Theme']);
+      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Cut','Copy','Paste','New tab','Change theme']);
       const website = activeTab;
-      items.find(item => item.label === 'New Tab').click();
+      items.find(item => item.label === 'New tab').click();
       const newHome = activeTab;
       assert.equal(newHome.atHome,true);
       assert.notEqual(newHome,website);
       await showPageContextMenu(home.webContents,{isEditable:false,selectionText:''});
-      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Copy','New Tab','Change Theme']);
+      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Copy','New tab','Change theme']);
       closeTab(newHome);
     } finally {
       Menu.prototype.popup = nativePopup;

@@ -10,3 +10,7 @@ yt-dlp 2026.11.23 (official Windows executable)
 https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23
 https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.11.23.tar.gz
 https://github.com/yt-dlp/yt-dlp/blob/2026.11.23/README.md#licensing
+
+Inter (Regular and Bold)
+https://github.com/rsms/inter
+SIL Open Font License 1.1. See resources/app/fonts/Inter-OFL.txt in the portable package.

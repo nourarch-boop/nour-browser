@@ -1,5 +1,5 @@
 'use strict';
-const {app, BrowserWindow, dialog, ipcMain, net, safeStorage} = require('electron');
+const {app, BrowserWindow, dialog, ipcMain, nativeTheme, net, safeStorage} = require('electron');
 const {spawn}=require('node:child_process');
 const {randomBytes}=require('node:crypto');
 const {fileURLToPath}=require('node:url');
@@ -338,8 +338,8 @@ function installVPN({session,owner,openTab,onChange}){
       if(panel.isMinimized())panel.restore();
       panel.show();panel.focus();publish();return;
     }
-    panel=new BrowserWindow({title:'VPN · Nour Browser',width:740,height:663,minWidth:620,minHeight:530,
-      useContentSize:true,backgroundColor:'#f7f6ef',show:false,autoHideMenuBar:true,
+    panel=new BrowserWindow({title:'VPN · Nour Browser',width:780,height:690,minWidth:640,minHeight:560,
+      useContentSize:true,backgroundColor:nativeTheme?.shouldUseDarkColors?'#323232':'#ffffff',show:false,titleBarStyle:'hidden',
       icon:path.join(__dirname,'nour-browser.png'),webPreferences:{
         sandbox:true,nodeIntegration:false,contextIsolation:true,
         preload:path.join(__dirname,'vpn-preload.cjs')}});

@@ -3,7 +3,7 @@ const api=window.nourVPN;
 const $=id=>document.getElementById(id);
 const show=(id,yes)=>{$(id).hidden=!yes;};
 const text=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value;};
-const regions=new Intl.DisplayNames(['en'],{type:'region'});
+const regions=new Intl.DisplayNames(['en-GB'],{type:'region'});
 const choices=['NL','US','JP','CA','CH','NO','PL','RO','SG','MX'];
 const names=code=>code ? regions.of(code)||code : '';
 const locationName=code=>(['NL','US','GB','AE'].includes(code)?'the ':'')+names(code);
@@ -21,14 +21,14 @@ function places(){
     codes=codes.filter(code=>names(code).toLowerCase().includes(q)||code.toLowerCase().includes(q));
     if(!codes.length)return;
     const head=document.createElement('div');
-    head.className='group';head.textContent=label;list.append(head);
+    head.className='group n-tiny';head.textContent=label;list.append(head);
     for(const code of codes){
       const b=document.createElement('button');
       b.type='button';b.className='place';b.dataset.code=code;
       b.setAttribute('aria-pressed',String(code===chosen));
       b.disabled=Boolean(current.setup && current.setup!==code);
       const icon=document.createElement('span');
-      icon.className='iso';icon.textContent=code;icon.setAttribute('aria-hidden','true');
+      icon.className='iso n-tiny';icon.textContent=code;icon.setAttribute('aria-hidden','true');
       const tag=document.createElement('small');
       tag.textContent=current.exit===code?'On':code===chosen?'\u2713':'';
       if(current.exit!==code)tag.setAttribute('aria-hidden','true');
@@ -60,18 +60,19 @@ function render(){
   show('options',true);
   text('status',({off:'VPN off',connected:'VPN connected',blocked:'Web tabs blocked',connecting:'Connecting\u2026'})[phase]);
   text('hero-title',on?names(exit):locked?'Connection paused':waiting?names(selected):configuring?'Proton setup in progress':'Normal connection');
-  const when=lastCheck?new Date(lastCheck).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
+  const when=lastCheck?new Date(lastCheck).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'';
   text('hero-text',on?'Exit country verified at '+when+'. Reload open tabs to use the new location.':
     locked?'Retry your connection or turn off the VPN to browse directly.':
     waiting?'Checking the exit country before allowing web traffic.':
     configuring?'Your tabs still use your usual network. Close the Proton window to cancel setup.':
     quick?'Click the toolbar shield to connect to '+locationName(quick)+'.':'Your web tabs use your usual network.');
   text('name',names(chosen));
+  $('options').querySelector('.row').hidden=connected;
   text('chip',connected?'Connected':waiting&&selected===chosen?'Connecting':ready?'Saved':configuring?'Setup open':'One-time setup');
-  $('chip').classList.toggle('ready',ready);
   show('setup',canSetup);
+  show('get',canSetup);
   text('country',locationName(chosen));
-  text('setup-label',configuring?'Return to Proton VPN':'Set up with Proton VPN');
+  text('setup-label',configuring?'Return to Proton VPN':'Set up with Proton VPN…');
   show('details',!canSetup);
   text('details',!ready?'Turn off the VPN before setting up a new country.':
     connected?'Nour checks the exit country through Cloudflare. If verification fails, web tabs are blocked.':
@@ -81,7 +82,7 @@ function render(){
   show('off',phase!=='off');
   text('off',waiting?'Cancel and turn off VPN':'Turn VPN off');
   show('advanced',phase==='off'&&!configuring);
-  text('importText',ready?'Replace profile from .conf file':'Import .conf file manually');
+  text('importText',ready?'Replace profile from .conf file…':'Import .conf file…');
   show('remove',ready);
   for(const id of ['connect','remove','import'])$(id).disabled=Boolean(busy||configuring);
   $('get').disabled=Boolean(busy||!canSetup);
@@ -113,6 +114,7 @@ for(const [id,kind] of Object.entries({get:'setup',guide:'instructions',import:'
   $(id).onclick=()=>request(kind);
 }
 $('filter').oninput=places;
+$('close').onclick=()=>window.close();
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape' && !(e.target===$('filter') && $('filter').value))window.close();
 });

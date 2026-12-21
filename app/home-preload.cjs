@@ -10,5 +10,5 @@ contextBridge.exposeInMainWorld('profileCloud', {
   restore: profile => ipcRenderer.invoke('profile-cloud', 'restore', profile)
 });
 contextBridge.exposeInMainWorld('webTypography', {
-  set: (font,weight,colors) => ipcRenderer.send('website-typography',font,weight,colors)
+  set: (font,weight,colors,look) => ipcRenderer.send('website-typography',font,weight,colors,look)
 });

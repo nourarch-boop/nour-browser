@@ -8,6 +8,7 @@ function prettySize(bytes) {
 function downloadButton(entry, id, label) {
   const button = document.createElement('button');
   button.type = 'button';
+  button.className = 'n-btn';
   button.textContent = label;
   button.dataset.download = entry.id;
   button.dataset.downloadAction = id;
@@ -27,7 +28,7 @@ window.browser.onDownloads(({open,pinned,entries}) => {
     const listItem = document.createElement('li');
     listItem.className = 'download-entry';
     const type = document.createElement('span');
-    type.className = 'file-type';
+    type.className = 'file-type n-tiny';
     type.setAttribute('aria-hidden','true');
     const extension = entry.name.split('.').at(-1);
     type.textContent = entry.torrent ? 'BT' : /^[a-z0-9]{1,4}$/i.test(extension) && entry.name.includes('.') ? extension.toUpperCase() : 'FILE';
@@ -41,6 +42,7 @@ window.browser.onDownloads(({open,pinned,entries}) => {
     const ongoing = ['progressing','paused'].includes(entry.state) || entry.resumable;
     if (ongoing) {
       const progress = document.createElement('progress');
+      progress.className = 'n-bar';
       progress.setAttribute('aria-label','Progress for ' + entry.name);
       if (entry.total > 0) {
         progress.max = entry.total;
@@ -52,7 +54,7 @@ window.browser.onDownloads(({open,pinned,entries}) => {
     message.textContent = entry.notice || ({
       progressing:prettySize(entry.received) + (entry.total > 0 ? ' of ' + prettySize(entry.total) : ''),
       completed:'Complete · ' + prettySize(entry.received),
-      paused:'Paused', cancelled:'Canceled', interrupted:'Interrupted'
+      paused:'Paused', cancelled:'Cancelled', interrupted:'Interrupted'
     })[entry.state];
     detail.append(message);
     const actions = document.createElement('div');

@@ -1,73 +1,67 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Torrents · Nour Browser</title>
+<link rel="stylesheet" href="nour.css">
 <link rel="stylesheet" href="torrents.css">
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
-<symbol id="network" viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m10.5 7.6-4 7.7m7-7.7 4 7.7M8 18h8"/></symbol>
-<symbol id="directory" viewBox="0 0 24 24"><path d="M3 7V5q0-1 1-1h6l2.4 3H20q1 0 1 1v10q0 2-2 2H5q-2 0-2-2V7Zm0 3h18"/></symbol>
-<symbol id="file" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v7h7M8 13h8m-8 4h5"/></symbol>
-<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
-<symbol id="arrow" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6"/></symbol>
+<symbol id="directory" viewBox="0 0 24 24"><path d="M3 18V6a2 2 0 0 1 2-2h4l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M13 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9Zm0 0V9h6.5"/></symbol>
 <symbol id="chain" viewBox="0 0 24 24"><path d="m9 15 6-6m-3 9-2.5 2.5a4.25 4.25 0 0 1-6-6L7 11m5-5 2.5-2.5a4.25 4.25 0 0 1 6 6L17 13"/></symbol>
 </defs></svg>
-<header>
-<div class="brand"><svg><use href="#network"/></svg></div>
-<div><h1>Torrents</h1><span id="status" role="status">Add a file or magnet link</span></div>
-<div class="spacer"></div>
-<button id="again" hidden>New torrent</button>
-<button id="open"><svg><use href="#directory"/></svg>Open .torrent</button>
+<header class="n-head n-drag">
+<div><div class="n-eyebrow">Nour Browser · Torrents · Ctrl+Shift+J</div>
+<h1 class="n-title">Torrents</h1><p id="status" class="n-sub" role="status">Add a file or magnet link.</p></div>
+<div class="n-head-tools">
+<button id="again" class="n-btn" hidden>New torrent</button>
+<button id="open" class="n-btn">Open .torrent…</button>
+<button id="close" class="n-round" aria-label="Close" title="Close (Esc)"><svg class="n-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+</div>
 </header>
 <main>
-<div id="vpn-note" role="status" hidden><b>Your VPN does not cover torrents.</b> Other people sharing a torrent see your normal IP address.</div>
-<div id="notice" role="alert" hidden></div>
+<div id="vpn-note" class="n-note" role="status" hidden><b>Your VPN does not cover torrents.</b> Other people sharing a torrent see your normal IP address.</div>
+<div id="notice" class="n-note" role="alert" hidden></div>
 <section id="intro">
-<button id="drop" aria-label="Open or drop a torrent file">
-<svg class="hero" viewBox="0 0 256 80" aria-hidden="true">
-<g stroke-dasharray="3 6" stroke="#89a89c"><path d="M12 39h232M65 12l124 55M65 67l124-55"/></g>
-<g fill="#fafbf5" stroke="#78a098"><circle cx="25" cy="39" r="5"/><circle cx="231" cy="39" r="5"/><circle cx="65" cy="12" r="4"/><circle cx="65" cy="67" r="4"/><circle cx="189" cy="12" r="4"/><circle cx="189" cy="67" r="4"/></g>
-<circle cx="128" cy="40" r="36" fill="#d1e4d7" stroke="none"/>
-<path d="M107 24q0-4 4-4h20l18 18v18q0 4-4 4h-34q-4 0-4-4z" fill="#fffdf7" stroke="#356a5d"/><path d="M131 20v14q0 4 4 4h14" stroke="#356a5d"/>
-<path d="M124 34v16m-6-6 6 6 6-6" stroke="#21594f" stroke-width="2.5"/>
-</svg>
-<b>Drop a .torrent file here</b><span>or <u>browse your files</u> to see what’s inside</span>
+<button id="drop" class="n-well" aria-label="Open or drop a torrent file">
+<svg class="n-ico" aria-hidden="true"><use href="#file"/></svg>
+<b>Drop a .torrent file here</b><span>or browse your files to see what’s inside.</span>
 </button>
-<div class="row magnet"><div class="field"><svg><use href="#chain"/></svg><input id="uri" type="text" aria-label="Magnet link" placeholder="Paste a magnet link" autocomplete="off" maxlength="16384" spellcheck="false"></div>
-<button id="fetch" disabled>Fetch file list</button></div>
+<div class="row"><div class="n-search field"><svg class="n-ico" aria-hidden="true"><use href="#chain"/></svg><input id="uri" class="n-field" type="text" aria-label="Magnet link" placeholder="Paste a magnet link" autocomplete="off" maxlength="16384" spellcheck="false"></div>
+<button id="fetch" class="n-btn" disabled>Fetch file list</button></div>
 </section>
 <section id="meta" hidden>
-<div class="row"><h2 id="name" dir="auto"></h2><span id="percent">0%</span></div>
-<progress id="overall" max="100" value="0" aria-label="Overall progress"></progress>
+<div class="row"><h2 id="name" class="n-h2" dir="auto"></h2><span id="percent">0%</span></div>
+<progress id="overall" class="n-bar" max="100" value="0" aria-label="Overall progress"></progress>
 <div class="row sub"><span id="amount"></span><span id="eta"></span></div>
 </section>
 <section id="save">
-<div class="row label"><strong>Save location</strong><span id="saveHint">Each torrent gets its own folder</span></div>
-<div class="row"><div class="field folder"><svg><use href="#directory"/></svg><span id="folder" dir="ltr"></span></div><button id="choose">Change…</button></div>
+<div class="row head"><span class="n-label">Save location</span><span id="saveHint" class="n-muted n-small">Each torrent gets its own folder</span></div>
+<div class="row"><div class="n-field folder"><svg class="n-ico" aria-hidden="true"><use href="#directory"/></svg><span id="folder" dir="ltr"></span></div><button id="choose" class="n-btn">Change…</button></div>
 </section>
-<section id="stats">
-<div><span><svg><use href="#network"/></svg>Connected IPs</span><b id="ips">0</b><small id="peers">0 peers · 0 seeds</small></div>
-<div><span><svg><use href="#arrow"/></svg>Download</span><b id="downRate">0 B/s</b></div>
-<div><span><svg class="turn"><use href="#arrow"/></svg>Upload</span><b id="upRate">0 B/s</b></div>
-<div><span>Verified pieces</span><b id="pieces">0 / 0</b></div>
+<section id="stats" class="n-panel">
+<div><span class="n-tiny">Connected</span><b id="ips">0</b><small id="peers">0 peers · 0 seeds</small></div>
+<div><span class="n-tiny">Download</span><b id="downRate">0 B/s</b></div>
+<div><span class="n-tiny">Upload</span><b id="upRate">0 B/s</b></div>
+<div><span class="n-tiny">Verified pieces</span><b id="pieces">0 / 0</b></div>
 </section>
 <section id="piecePanel">
-<div class="row label"><strong>Piece map</strong><div class="legend"><span>Waiting</span><span>In progress</span><span>Verified</span></div></div>
+<div class="row head"><span class="n-label">Piece map</span><div class="legend n-small"><span>Waiting</span><span>In progress</span><span>Verified</span></div></div>
 <div id="map" aria-label="Torrent pieces"></div>
 <div class="row sub"><span id="pieceNote">Open a torrent to see its pieces.</span><span id="pieceHover"></span></div>
 </section>
 <section id="list" hidden>
-<div class="row label"><strong id="fileTitle">Files</strong><button class="text" id="all">Deselect all</button></div>
-<div id="files"></div>
+<div class="row head"><span id="fileTitle" class="n-label">Files</span><button class="n-btn" id="all">Deselect all</button></div>
+<div id="files" class="n-panel"></div>
 </section>
 </main>
 <footer>
-<p id="privacy">Fetching a magnet or downloading shares your IP with peers. Pieces may upload until your download finishes.</p>
-<div class="row"><button id="secondary">Close</button>
-<button id="primary" class="primary" disabled><svg><use href="#down"/></svg><span id="action">Start download</span></button></div>
+<p id="privacy" class="n-muted n-small">Fetching a magnet or downloading shares your IP with peers. Pieces may upload until your download finishes.</p>
+<button id="secondary" class="n-pill">Close</button>
+<button id="primary" class="n-pill n-main" disabled><span id="action">Start download</span></button>
 </footer>
 <script src="torrents.js"></script>
 </body></html>

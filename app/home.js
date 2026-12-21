@@ -22,7 +22,16 @@ if (!window.profileCloud && window._androidCloud) {
     restore: profile => invokeAndroidCloud('restore', profile)
   };
 }
-const theme = document.querySelector('#theme');
+// a Lucide line icon from the page's own set
+function lineIcon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'n-ico');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
+}
 const search = document.querySelector('#search');
 const query = document.querySelector('#query');
 const add = document.querySelector('#add');
@@ -32,7 +41,6 @@ const address = document.querySelector('#address');
 const status = document.querySelector('#status');
 const folderForm = document.querySelector('#folder-form');
 const folderName = document.querySelector('#folder-name');
-const folderControls = document.querySelector('#folder-controls');
 const back = document.querySelector('#back');
 const heading = document.querySelector('#favorites-title');
 const items = document.querySelector('#items');
@@ -70,7 +78,7 @@ function buildCloudSnapshot(profile = activeProfile) {
 }
 function cloudSummary(list) {
   const icons = list.filter(item => isCustomIcon(item?.customIcon)).length;
-  return list.length + ' favorite' + (list.length === 1 ? '' : 's')
+  return list.length + ' favourite' + (list.length === 1 ? '' : 's')
     + ', ' + icons + ' custom logo' + (icons === 1 ? '' : 's');
 }
 function scheduleCloudSync() {
@@ -100,10 +108,10 @@ function profileKey(key, profile = activeProfile) {
 }
 
 const colorRoles = {
-  ink:'Text color', paper:'Page background', soft:'Cards and surfaces',
-  'control-text':'Control text', 'primary-bg':'Primary button background',
-  'primary-text':'Primary button text', line:'Borders', accent:'Focus accent',
-  muted:'Placeholder text'
+  ink:'Text', paper:'Page background', soft:'Buttons and surfaces',
+  'control-text':'Control text', 'primary-bg':'Main button',
+  'primary-text':'Main button text', line:'Borders', accent:'Folders',
+  muted:'Quiet text'
 };
 const presets = {
   horizon:['Horizon','#16283d','#f5f8fc','#e5effa','#16283d','#1e92ff','#ffffff','#b8dcfe','#ef8a6c','#5c6d82'],
@@ -138,9 +146,23 @@ const presetHalos = {
 };
 const haloPalettes = Object.values(presetHalos);
 let haloReady = false;
-const folderStyles = {layered:'Layered paper', outline:'Fine outline', label:'Color label', classic:'Classic folder'};
+// The look: Nour's own (Auto is light or dark as Windows is set), or 'theme', a colour theme.
+// It is kept on this PC, apart from the profile, so choosing one here never changes the
+// colour theme that the profile carries to other PCs.
+const lookKey = 'nour-browser-look';
+const looks = {auto:'Nour · Auto', light:'Nour · Light', dark:'Nour · Dark'};
+let look = read(lookKey, 'auto');
+if (look !== 'theme' && !Object.hasOwn(looks, look)) look = 'auto';
+const lookButtons = document.querySelectorAll('[data-look-to]');
+// nour.css has its own --accent and --muted, so these two colours of a theme go by other names
+const roleNames = {accent:'focus', muted:'hint'};
+function schemeOf(colors) {
+  const [red, green, blue] = [1, 3, 5].map(at => parseInt(colors.paper.slice(at, at + 2), 16));
+  return red * .299 + green * .587 + blue * .114 < 128 ? 'dark' : 'light';
+}
+const folderStyles = {layered:'Layered paper', outline:'Fine outline', label:'Colour label', classic:'Classic folder'};
 const fonts = {
-  system:['System Sans','system-ui,sans-serif'],
+  system:['Inter','"Inter","Segoe UI Variable Text","Segoe UI","Noto Sans Arabic",system-ui,sans-serif'],
   notoSans:['Noto Sans','"Noto Sans","Noto Sans Arabic",system-ui,sans-serif'],
   notoSerif:['Noto Serif','"Noto Serif","Noto Naskh Arabic",Georgia,serif'],
   adwaitaSans:['Adwaita Sans','"Adwaita Sans","Inter",system-ui,sans-serif'],
@@ -170,10 +192,11 @@ const fonts = {
 const groupFonts = {
   outfit:['Outfit · Rounded sans','Outfit,system-ui,sans-serif','400','.025em'],
   caprasimo:['Caprasimo · Soft retro serif','Caprasimo,Georgia,serif','400','0'],
-  interface:['Match interface','var(--type-body)','650','normal']
+  interface:['Same as interface','var(--type-body)','400','normal']
 };
 const websiteBodyFonts = {
   ...fonts,
+  system:['System Sans','system-ui,sans-serif'],
   outfit:groupFonts.outfit.slice(0,2),
   caprasimo:groupFonts.caprasimo.slice(0,2)
 };
@@ -199,15 +222,20 @@ function readAppearance() {
     heading:Object.hasOwn(fonts, saved.heading) ? saved.heading : base.heading,
     size:Number.isFinite(saved.size) ? Math.min(24, Math.max(12, Math.round(saved.size))) : base.size};
 }
-function paintAppearance(element, settings) {
-  element.dataset.folderStyle = settings.folderStyle || 'layered';
+function paintAppearance(element, settings, look) {
+  const themed = look === 'theme';
+  element.dataset.folderStyle = themed ? settings.folderStyle || 'layered' : 'line';
+  element.style.colorScheme = themed ? schemeOf(settings.colors) : look === 'auto' ? 'light dark' : look;
   for (const role of Object.keys(colorRoles)) {
-    element.style.setProperty('--' + role, settings.colors[role]);
+    const name = '--' + (roleNames[role] || role);
+    if (themed) element.style.setProperty(name, settings.colors[role]);
+    else element.style.removeProperty(name);
   }
   element.style.setProperty('--type-body', fonts[settings.font][1]);
   element.style.setProperty('--type-heading', fonts[settings.heading][1]);
-  element.style.setProperty('--type-size', settings.size + 'px');
-  const [,groupFont,groupWeight,groupTracking] = groupFonts[settings.groupFont] || groupFonts.outfit;
+  // Nour's own text is 13 px; 16 stays the normal value in the settings, as saved until now
+  element.style.setProperty('--type-size', Math.round(settings.size * 13 / 16) + 'px');
+  const [,groupFont,groupWeight,groupTracking] = groupFonts[settings.groupFont] || groupFonts.interface;
   element.style.setProperty('--group-font',groupFont);
   element.style.setProperty('--group-weight',groupWeight);
   element.style.setProperty('--group-tracking',groupTracking);
@@ -222,30 +250,33 @@ function addOption(select, value, label) {
 }
 function applyAppearance(settings) {
   appearance = settings;
-  paintAppearance(document.documentElement, settings);
-  theme.value = settings.palette;
-  window.webTypography?.set(settings.websiteFont || 'default',settings.websiteWeight || 'default',settings.colors);
+  paintAppearance(document.documentElement, settings, look);
+  document.documentElement.dataset.look = look;
+  for (const button of lookButtons) button.setAttribute('aria-pressed', String(button.dataset.lookTo === look));
+  window.webTypography?.set(settings.websiteFont || 'default',settings.websiteWeight || 'default',
+    Object.fromEntries(Object.keys(colorRoles).map(role => [roleNames[role] || role, settings.colors[role]])),
+    look === 'theme' ? 'theme-' + schemeOf(settings.colors) : look);
   if (haloReady) syncHaloToPreset();
 }
-function saveAppearance(settings) {
-  if (!write(profileKey('fieldnote-theme'), settings)) return false;
-  applyAppearance(settings);
-  return true;
+// Saves a look, with the colour theme and fonts when they change too.
+function saveLook(next, settings = appearance) {
+  const previous = look;
+  look = next;
+  if (write(lookKey, next) && (settings === appearance || write(profileKey('fieldnote-theme'), settings))) {
+    applyAppearance(settings);
+    return true;
+  }
+  look = previous;
+  write(lookKey, previous);
+  return false;
 }
-theme.replaceChildren();
-for (const [id, [name]] of Object.entries(presets)) addOption(theme, id, name);
-addOption(theme, 'custom', 'Custom appearance');
 let appearance = readAppearance();
 applyAppearance(appearance);
-theme.addEventListener('change', () => {
-  if (theme.value === 'custom') {
-    theme.value = appearance.palette;
-    openAppearance();
-  } else if (!saveAppearance({...appearance, palette:theme.value, colors:presetAppearance(theme.value).colors})) {
-    theme.value = appearance.palette;
-    status.textContent = 'This browser could not remember your theme.';
-  }
-});
+for (const button of lookButtons) {
+  button.addEventListener('click', () => {
+    if (!saveLook(button.dataset.lookTo)) status.textContent = 'This browser could not remember your look.';
+  });
+}
 
 function website(value) {
   const raw = value.trim();
@@ -330,26 +361,23 @@ function tile(label, symbol, action, shortcut = false) {
   if (shortcut) row.className = 'action-tile';
   const button = document.createElement('button');
   button.className = 'tile-button';
-  const icon = document.createElement('span');
-  icon.className = 'tile-symbol';
-  icon.setAttribute('aria-hidden', 'true');
-  if (symbol === 'folder' || symbol === 'new-folder') {
-    icon.className = symbol === 'folder' ? 'folder-art' : 'folder-art folder-art-new';
-    const mark = document.createElement('span');
-    mark.className = 'folder-mark';
-    icon.append(mark);
-  } else {
-    icon.textContent = symbol;
-  }
+  const art = document.createElement('span');
+  art.className = 'tile-art';
+  art.setAttribute('aria-hidden', 'true');
+  art.append(lineIcon(symbol));
+  const name = document.createElement('span');
+  name.textContent = label;
   if (symbol === 'folder') {
     row.classList.add('folder-tile');
-    const name = document.createElement('span');
     name.className = 'group-name';
-    name.textContent = label;
-    button.append(icon,name);
-  } else {
-    button.append(icon,label);
+    const folder = document.createElement('span');
+    folder.className = 'folder-art';
+    const mark = document.createElement('span');
+    mark.className = 'folder-mark';
+    folder.append(mark);
+    art.append(folder);
   }
+  button.append(art,name);
   button.addEventListener('click', action);
   row.append(button);
   items.append(row);
@@ -418,7 +446,7 @@ function enableFavoriteDrag(row, favorite) {
       if (next.some((item, index) => item !== favorites[index])) {
         favorites = next;
         const saved = write(profileKey('fieldnote-favorites'), favorites);
-        status.textContent = saved ? 'Favorites reordered.' : 'Order changed for this session.';
+        status.textContent = saved ? 'Favourites reordered.' : 'Order changed for this session.';
       }
     }
 
@@ -430,9 +458,9 @@ function enableFavoriteDrag(row, favorite) {
 
 function render() {
   items.replaceChildren();
-  heading.textContent = activeFolder || 'Favorites';
+  heading.textContent = activeFolder || 'Favourites';
   heading.classList.toggle('group-name',Boolean(activeFolder));
-  folderControls.hidden = !activeFolder;
+  back.hidden = !activeFolder;
   for (const favorite of favorites) {
     if ((favorite.folder || '') !== activeFolder) continue;
     const {name, url} = favorite;
@@ -457,14 +485,15 @@ function render() {
     details.textContent = name;
     link.append(favoriteIcon(parsed, name, favorite.customIcon), details);
     const editIcon = document.createElement('button');
-    editIcon.className = 'edit-favorite-icon';
-    editIcon.textContent = '✎';
-    editIcon.title = 'Edit favorite';
+    editIcon.className = 'edit-favorite-icon n-round';
+    editIcon.append(lineIcon('pencil'));
+    editIcon.title = 'Edit favourite…';
     editIcon.setAttribute('aria-label', 'Edit ' + name);
     editIcon.addEventListener('click', () => openIconEditor(favorite, parsed));
     const remove = document.createElement('button');
-    remove.className = 'remove-favorite';
-    remove.textContent = '×';
+    remove.className = 'remove-favorite n-round';
+    remove.append(lineIcon('x'));
+    remove.title = 'Remove favourite';
     remove.setAttribute('aria-label', 'Remove ' + name);
     remove.addEventListener('click', () => {
       favorites = favorites.filter(item => item !== favorite);
@@ -485,9 +514,9 @@ function render() {
   }
   const shortcuts = activeFolder ? 1 : 3;
   for (let index = 0; index < shortcuts; index++) {
-    tile('Add', '＋', () => showFavoriteForm(true), true);
+    tile('Add', 'plus', () => showFavoriteForm(true), true);
   }
-  if (!activeFolder) tile('Folder', 'new-folder', () => {
+  if (!activeFolder) tile('New folder', 'new-folder', () => {
     showFavoriteForm(false);
     folderForm.hidden = false;
     folderName.focus();
@@ -512,7 +541,7 @@ folderForm.addEventListener('submit', event => {
   folderForm.reset();
   openFolder(name);
   showFavoriteForm(true);
-  status.textContent = saved ? 'Folder created. Add your first favorite.' : 'Folder created for this session.';
+  status.textContent = saved ? 'Folder created. Add your first favourite.' : 'Folder created for this session.';
 });
 form.addEventListener('submit', event => {
   event.preventDefault();
@@ -529,21 +558,19 @@ form.addEventListener('submit', event => {
   form.reset();
   showFavoriteForm(false);
   add.focus();
-  status.textContent = saved ? 'Saved ' + name + ' to ' + (activeFolder || 'Favorites') + '.' : 'Saved for this session.';
+  status.textContent = saved ? 'Saved ' + name + ' to ' + (activeFolder || 'Favourites') + '.' : 'Saved for this session.';
 });
 const historyKey = 'nour-browser-history';
 const week = 7 * 24 * 60 * 60 * 1000;
 const historyPanel = document.querySelector('#history');
 const historyList = document.querySelector('#history-list');
 const historyStatus = document.querySelector('#history-status');
-const editMenu = document.querySelector('#edit-menu');
 
 const accountDialog = document.querySelector('#account-dialog');
 const profileSelect = document.querySelector('#profile-select');
 const profileForm = document.querySelector('#profile-form');
 const profileName = document.querySelector('#profile-name');
 const accountStatus = document.querySelector('#account-status');
-const editSummary = editMenu.querySelector('summary');
 
 function showProfiles() {
   profileSelect.replaceChildren();
@@ -577,13 +604,12 @@ function activateProfile(name) {
 }
 
 document.querySelector('#open-account').addEventListener('click', () => {
-  editMenu.open = false;
   accountStatus.textContent = '';
   showProfiles();
   accountDialog.showModal();
 });
 document.querySelector('#close-account').addEventListener('click', () => accountDialog.close());
-accountDialog.addEventListener('close', () => editSummary.focus());
+accountDialog.addEventListener('close', () => document.querySelector('#open-account').focus());
 profileSelect.addEventListener('change', () => {
   if (activateProfile(profileSelect.value)) {
     accountStatus.textContent = 'Switched to ' + (activeProfile || 'Guest') + '.';
@@ -611,7 +637,7 @@ profileForm.addEventListener('submit', event => {
   profileForm.reset();
   if (activateProfile(name)) {
     accountStatus.textContent = first
-      ? 'Profile created with your existing favorites, folders, and theme.'
+      ? 'Profile created with your existing favourites, folders and theme.'
       : 'Profile created.';
   }
 });
@@ -625,7 +651,7 @@ if (window.profileCloud) {
     try {
       const result = await window.profileCloud.configStatus();
       if (result?.ok) {
-        selectDriveConfig.textContent = result.configured ? 'Change OAuth JSON' : 'Select OAuth JSON';
+        selectDriveConfig.textContent = result.configured ? 'Change OAuth JSON…' : 'Choose OAuth JSON…';
         cloudConnected = Boolean(result.connected);
         if (showHint && cloudConnected && !cloudStatus.textContent) {
           cloudStatus.textContent = 'Auto-backup is active (every minute).' + (lastAutoSync ? ' Last synced ' + lastAutoSync + '.' : '');
@@ -656,8 +682,8 @@ if (window.profileCloud) {
       const result = await window.profileCloud.selectConfig();
       if (!result.ok) throw new Error(result.message);
       if (!result.canceled) {
-        selectDriveConfig.textContent = 'Change OAuth JSON';
-        cloudStatus.textContent = 'Google Drive OAuth JSON saved. Click Connect Google Drive to sign in and download your favorites.';
+        selectDriveConfig.textContent = 'Change OAuth JSON…';
+        cloudStatus.textContent = 'Google Drive OAuth JSON saved. Click Connect Google Drive to sign in and download your favourites.';
       }
     } catch (error) {
       cloudStatus.textContent = error.message;
@@ -741,7 +767,7 @@ if (window.profileCloud) {
               : 'Synced ' + targetProfile + summary;
           }
         } else {
-          cloudStatus.textContent = 'Connected to Google Drive. Create a profile to sync your favorites.';
+          cloudStatus.textContent = 'Connected to Google Drive. Create a profile to sync your favourites.';
         }
       } else {
         noteCloudSync();
@@ -1015,10 +1041,15 @@ const appearanceSize = document.querySelector('#appearance-size');
 const appearancePreview = document.querySelector('#appearance-preview');
 const appearanceStatus = document.querySelector('#appearance-status');
 const colorFields = {};
+const themeOnly = document.querySelector('#theme-only');
 let draftAppearance;
+let draftLook;
+const paintPreview = () => paintAppearance(appearancePreview, draftAppearance, draftLook);
 
+for (const [id, name] of Object.entries(looks)) addOption(appearancePreset, id, name);
+appearancePreset.append(document.createElement('hr'));
 for (const [id, [name]] of Object.entries(presets)) addOption(appearancePreset, id, name);
-addOption(appearancePreset, 'custom', 'Custom colors');
+addOption(appearancePreset, 'custom', 'Custom colours');
 for (const [id, name] of Object.entries(folderStyles)) addOption(appearanceFolderStyle, id, name);
 for (const [id, [name]] of Object.entries(groupFonts)) addOption(appearanceGroupFont,id,name);
 addOption(websiteBodyFont, 'default', 'Website default');
@@ -1037,7 +1068,7 @@ for (const [role, name] of Object.entries(colorRoles)) {
     draftAppearance.colors[role] = input.value;
     draftAppearance.palette = 'custom';
     appearancePreset.value = 'custom';
-    paintAppearance(appearancePreview, draftAppearance);
+    paintPreview();
   });
   colorFields[role] = input;
   label.append(name, input);
@@ -1045,58 +1076,63 @@ for (const [role, name] of Object.entries(colorRoles)) {
 }
 
 function updateAppearanceEditor() {
-  appearancePreset.value = draftAppearance.palette;
+  appearancePreset.value = draftLook === 'theme' ? draftAppearance.palette : draftLook;
+  themeOnly.hidden = draftLook !== 'theme';
   appearanceFolderStyle.value = draftAppearance.folderStyle || 'layered';
-  appearanceGroupFont.value = draftAppearance.groupFont || 'outfit';
+  appearanceGroupFont.value = draftAppearance.groupFont || 'interface';
   appearanceFont.value = draftAppearance.font;
   websiteBodyFont.value = draftAppearance.websiteFont || 'default';
   websiteBodyWeight.value = draftAppearance.websiteWeight || 'default';
   appearanceHeading.value = draftAppearance.heading;
   appearanceSize.value = draftAppearance.size;
   for (const [role, field] of Object.entries(colorFields)) field.value = draftAppearance.colors[role];
-  paintAppearance(appearancePreview, draftAppearance);
+  paintPreview();
 }
 function openAppearance() {
   draftAppearance = {...appearance, colors:{...appearance.colors}};
+  draftLook = look;
   appearanceStatus.textContent = '';
-  editMenu.open = false;
   updateAppearanceEditor();
   appearanceDialog.showModal();
 }
 document.querySelector('#open-appearance').addEventListener('click', openAppearance);
 document.querySelector('#cancel-appearance').addEventListener('click', () => appearanceDialog.close());
-appearanceDialog.addEventListener('close', () => editSummary.focus());
+appearanceDialog.addEventListener('close', () => document.querySelector('#open-appearance').focus());
 appearancePreset.addEventListener('change', () => {
-  if (appearancePreset.value !== 'custom') draftAppearance.colors = presetAppearance(appearancePreset.value).colors;
-  draftAppearance.palette = appearancePreset.value;
+  const chosen = appearancePreset.value;
+  draftLook = Object.hasOwn(looks, chosen) ? chosen : 'theme';
+  if (draftLook === 'theme') {
+    if (chosen !== 'custom') draftAppearance.colors = presetAppearance(chosen).colors;
+    draftAppearance.palette = chosen;
+  }
   updateAppearanceEditor();
 });
 appearanceFolderStyle.addEventListener('change', () => {
   draftAppearance.folderStyle = appearanceFolderStyle.value;
-  paintAppearance(appearancePreview, draftAppearance);
+  paintPreview();
 });
 for (const [control,setting] of [[appearanceGroupFont,'groupFont'],[websiteBodyFont,'websiteFont'],[websiteBodyWeight,'websiteWeight']]) {
   control.addEventListener('change', () => {
     draftAppearance[setting] = control.value;
-    paintAppearance(appearancePreview, draftAppearance);
+    paintPreview();
   });
 }
 appearanceFont.addEventListener('change', () => {
   draftAppearance.font = appearanceFont.value;
-  paintAppearance(appearancePreview, draftAppearance);
+  paintPreview();
 });
 appearanceHeading.addEventListener('change', () => {
   draftAppearance.heading = appearanceHeading.value;
-  paintAppearance(appearancePreview, draftAppearance);
+  paintPreview();
 });
 appearanceSize.addEventListener('input', () => {
   if (!appearanceSize.checkValidity()) return;
   draftAppearance.size = appearanceSize.valueAsNumber;
-  paintAppearance(appearancePreview, draftAppearance);
+  paintPreview();
 });
 document.querySelector('#save-appearance').addEventListener('click', () => {
   if (!appearanceSize.reportValidity()) return;
-  if (saveAppearance(draftAppearance)) appearanceDialog.close();
+  if (saveLook(draftLook, draftAppearance)) appearanceDialog.close();
   else appearanceStatus.textContent = 'This browser could not save your appearance.';
 });
 
@@ -1120,7 +1156,8 @@ function renderHistory(entries = recentHistory()) {
     const time = document.createElement('time');
     const date = new Date(entry.at);
     time.dateTime = date.toISOString();
-    time.textContent = date.toLocaleString();
+    time.textContent = date.toLocaleString([], {weekday:'long', hour:'numeric', minute:'2-digit'});
+    time.title = date.toLocaleString();
     row.append(link, time);
     historyList.append(row);
   }
@@ -1176,12 +1213,18 @@ historyPanel.addEventListener('toggle', refreshHistory);
 window.addEventListener('focus', refreshHistory);
 window.addEventListener('storage', event => {
   if (event.key === historyKey) refreshHistory();
+  // another Home tab changed the look or the theme
+  if (event.key === lookKey || event.key === profileKey('fieldnote-theme')) {
+    look = read(lookKey, 'auto');
+    if (look !== 'theme' && !Object.hasOwn(looks, look)) look = 'auto';
+    appearance = readAppearance();
+    applyAppearance(appearance);
+  }
 });
 window.setInterval(refreshHistory, 60_000);
 document.querySelector('#clear-history').addEventListener('click', () => {
   if (!window.confirm('Clear all Nour Browser history?')) return;
   const cleared = write(historyKey, []);
-  editMenu.open = false;
   historyPanel.open = true;
   renderHistory();
   if (!cleared) status.textContent = 'History could not be cleared.';
@@ -1193,7 +1236,6 @@ const heroHaloB = document.querySelector('#hero-halo-b');
 const liveTime = document.querySelector('#live-time');
 const liveWeekday = document.querySelector('#live-weekday');
 const liveDate = document.querySelector('#live-date');
-const liveYear = document.querySelector('#live-year');
 const gridColsInput = document.querySelector('#grid-cols');
 const gridRowsInput = document.querySelector('#grid-rows');
 const gridColsValue = document.querySelector('#grid-cols-value');
@@ -1202,12 +1244,11 @@ const gridRowsValue = document.querySelector('#grid-rows-value');
 function updateClockAndDate() {
   const now = new Date();
   if (liveTime) {
-    liveTime.textContent = now.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+    liveTime.textContent = now.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
     liveTime.dateTime = now.toISOString();
   }
-  if (liveWeekday) liveWeekday.textContent = now.toLocaleDateString([], {weekday:'long'});
-  if (liveDate) liveDate.textContent = now.toLocaleDateString([], {month:'long', day:'numeric'}).toUpperCase();
-  if (liveYear) liveYear.textContent = String(now.getFullYear());
+  if (liveWeekday) liveWeekday.textContent = now.toLocaleDateString('en-GB', {weekday:'long'});
+  if (liveDate) liveDate.textContent = now.toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'});
 }
 updateClockAndDate();
 setInterval(updateClockAndDate, 1000);
@@ -1313,13 +1354,15 @@ function desktopForgetHomeTab(id) {
 
 function desktopThemeMenu() {
   return {
-    active:appearance.palette,
-    options:Object.entries(presets).map(([id,[label]]) => ({id,label}))
+    active:look === 'theme' ? appearance.palette : look,
+    options:[...Object.entries(looks).map(([id,label]) => ({id,label})),
+      ...Object.entries(presets).map(([id,[label]]) => ({id,label}))]
   };
 }
 function desktopChangeTheme(id) {
+  if (Object.hasOwn(looks,id)) return saveLook(id);
   if (!Object.hasOwn(presets,id)) return false;
-  return saveAppearance({...appearance,palette:id,colors:presetAppearance(id).colors});
+  return saveLook('theme',{...appearance,palette:id,colors:presetAppearance(id).colors});
 }
 
 function desktopFavorite(url, name) {
@@ -1527,7 +1570,7 @@ saveIcon.addEventListener('click', () => {
   const updated = {...favorite,name:nextName,customIcon:draft};
   const next = favorites.map(item => item === favorite ? updated : item);
   if (!write(profileKey('fieldnote-favorites'),next)) {
-    iconStatus.textContent = 'The favorite could not be saved. Your profile storage may be full.';
+    iconStatus.textContent = 'The favourite could not be saved. Your profile storage may be full.';
     return;
   }
   favorites = next;

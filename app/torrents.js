@@ -17,8 +17,8 @@ function eta(seconds) {
   const m=Math.ceil(seconds/60);
   return (m>=60 ? Math.floor(m/60)+'h '+m%60+'m' : m>=2 ? m+' min' : Math.ceil(seconds)+' sec')+' left';
 }
-const labels={empty:'Add a file or magnet link',loading:'Reading torrent…',metadata:'Finding peers for the file list…',
-  ready:'Choose files to download',starting:'Preparing download…',checking:'Checking files…',
+const labels={empty:'Add a file or a magnet link to see what is inside.',loading:'Reading torrent…',metadata:'Finding peers for the file list…',
+  ready:'Choose the files to download.',starting:'Preparing download…',checking:'Checking files…',
   connecting:'Looking for peers…',downloading:'Downloading',paused:'Paused',complete:'Finishing…',
   done:'Download complete',cancelled:'Transfer cancelled',error:'Unable to continue'};
 function notice(value=''){text('notice',value);show('notice',!!value);}
@@ -43,10 +43,8 @@ function state(value) {
   const action=active ? confirmCancel ? 'Stop download' : phase==='paused' ? 'Resume' : 'Pause' :
     locked && output ? 'Show in folder' : 'Start download';
   text('action',action);
-  $('primary').querySelector('svg').hidden=action!=='Start download';
-  $('primary').querySelector('svg').style.display=action==='Start download'?'':'none';
   $('primary').disabled=active ? ['starting','complete'].includes(phase) : locked ? !output : phase!=='ready' || !selectedSize();
-  $('secondary').classList.toggle('danger',active && !confirmCancel);
+  $('primary').classList.toggle('danger',confirmCancel);
   text('privacy',confirmCancel ? 'Stop this transfer? Partial files will stay in the download folder.' :
     active ? 'Closing this window keeps the transfer running. Reopen it from Downloads. Sharing stops at completion.' :
     phase==='done' ? 'Selected files verified. Sharing has stopped. Review files before opening them.' :
@@ -111,8 +109,8 @@ function renderFiles(){
   const frag=document.createDocumentFragment();
   rows=info.files.map(file=>{
     const label=document.createElement('label');
-    label.className='file';
-    label.innerHTML='<input type="checkbox"><svg aria-hidden="true"><use href="#file"/></svg><span class="path" dir="auto"></span><progress value="0" max="100" hidden></progress><span class="pct" hidden></span><span class="bytes"></span>';
+    label.className='file n-check';
+    label.innerHTML='<input type="checkbox"><svg class="n-ico" aria-hidden="true"><use href="#file"/></svg><span class="path" dir="auto"></span><progress class="n-bar" value="0" max="100" hidden></progress><span class="pct" hidden></span><span class="bytes"></span>';
     label.querySelector('.path').textContent=file.path;
     label.title=file.path;
     label.querySelector('.bytes').textContent=size(file.size);
@@ -176,6 +174,7 @@ $('uri').onkeydown=e=>{if(e.key==='Enter') $('fetch').click();};
 $('fetch').onclick=()=>send('magnet',$('uri').value.trim());
 $('open').onclick=$('drop').onclick=()=>send('open');
 $('choose').onclick=()=>send('folder');
+$('close').onclick=()=>send('close');
 $('again').onclick=()=>send('another');
 $('all').onclick=()=>{selected=selected.size===info.files.length?new Set():new Set(info.files.map(f=>f.index));preview();};
 $('secondary').onclick=()=>{

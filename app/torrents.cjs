@@ -1,5 +1,5 @@
 'use strict';
-const {app, BrowserWindow, dialog, ipcMain, shell} = require('electron');
+const {app, BrowserWindow, dialog, ipcMain, nativeTheme, shell} = require('electron');
 const {spawn} = require('node:child_process');
 const {createInterface} = require('node:readline');
 const {fileURLToPath} = require('node:url');
@@ -156,7 +156,7 @@ function installTorrents({owner, downloads, vpnOn = () => false}) {
     const win = new BrowserWindow({
       title:'Torrents · Nour Browser', icon:path.join(__dirname,'nour-browser.png'),
       width:864, height:750, minWidth:660, minHeight:575, useContentSize:true,
-      show:false, autoHideMenuBar:true, backgroundColor:'#f6f4ec',
+      show:false, titleBarStyle:'hidden', backgroundColor:nativeTheme.shouldUseDarkColors ? '#323232' : '#ffffff',
       webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,
         preload:path.join(__dirname,'torrent-preload.cjs')}
     });

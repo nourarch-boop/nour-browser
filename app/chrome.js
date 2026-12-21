@@ -1,6 +1,19 @@
-window.browser.onTheme(colors => {
-  for (const [role,color] of Object.entries(colors)) document.documentElement.style.setProperty('--' + role,color);
-});
+// a Lucide line icon from the page's own set
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('class','n-ico');
+  svg.setAttribute('aria-hidden','true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg','use');
+  use.setAttribute('href','#i-' + name);
+  svg.append(use);
+  return svg;
+}
+for (const button of document.querySelectorAll('[data-menu]')) {
+  button.onclick = () => {
+    const {left,bottom} = button.getBoundingClientRect();
+    window.browser.action('menu',{name:button.dataset.menu,x:Math.round(left),y:Math.round(bottom + 4)});
+  };
+}
 const downloadsToggle = document.querySelector('#downloads-toggle');
 window.browser.onDownloads(({open,running}) => {
   downloadsToggle.setAttribute('aria-expanded',String(open));
@@ -103,21 +116,26 @@ address.addEventListener('blur',() => {
   closeSuggestions();
 });
 window.addEventListener('blur',closeSuggestions);
+const showChosenTab = () => tabList.querySelector('[aria-current=true]')?.parentElement.scrollIntoView({block:'nearest',inline:'nearest'});
+window.addEventListener('resize',showChosenTab);
 let displayedTab;
 let displayedAddress;
-window.browser.onState(({tabs, active, url, back, forward, saved, torrentsAvailable}) => {
+window.browser.onState(({tabs, active, url, back, forward, saved, version, torrentsAvailable}) => {
+  document.querySelector('#version').textContent = 'V' + version;
   torrentsButton.hidden = !torrentsAvailable;
   tabList.replaceChildren();
   for (const tab of tabs) {
     const group = document.createElement('div');
     group.className = 'tab';
     const select = document.createElement('button');
-    select.textContent = tab.title;
+    const title = document.createElement('span');
+    title.textContent = tab.title;
+    select.append(icon(tab.home ? 'home' : 'globe'),title);
     select.title = tab.title;
     select.setAttribute('aria-current', String(tab.id === active));
     select.onclick = () => window.browser.action('select', tab.id);
     const close = document.createElement('button');
-    close.textContent = '×';
+    close.append(icon('x'));
     close.setAttribute('aria-label', 'Close ' + tab.title);
     close.onclick = () => window.browser.action('close', tab.id);
     group.addEventListener('auxclick', event => {
@@ -128,6 +146,7 @@ window.browser.onState(({tabs, active, url, back, forward, saved, torrentsAvaila
     group.append(select, close);
     tabList.append(group);
   }
+  showChosenTab();
   if (displayedTab !== active || document.activeElement !== address) {
     closeSuggestions();
     address.value = url;
@@ -140,9 +159,8 @@ window.browser.onState(({tabs, active, url, back, forward, saved, torrentsAvaila
   document.querySelector('#back').disabled = !back;
   document.querySelector('#forward').disabled = !forward;
   bookmark.disabled = !url;
-  bookmark.textContent = saved ? '★' : '☆';
   bookmark.setAttribute('aria-pressed', String(saved));
-  bookmark.title = saved ? 'Saved to Favorites' : 'Add to Favorites (Ctrl+B)';
+  bookmark.title = saved ? 'Saved to favourites' : 'Add to favourites (Ctrl+B)';
   bookmark.setAttribute('aria-label', bookmark.title);
 });
 // a new tab: the cursor waits in the address bar (any text in it is selected, so typing replaces it)
@@ -166,7 +184,7 @@ shield.oncontextmenu=event=>{event.preventDefault();window.browser.action('vpn')
 window.browser.onVPN(({phase,exit,quick,setup})=>{
   shield.hidden=false;
   shield.dataset.state=phase;
-  shield.querySelector('span').textContent=phase==='connected'?exit:phase==='blocked'?'Blocked':phase==='connecting'?'…':'VPN';
+  shield.querySelector('b').textContent=phase==='connected'?exit:phase==='blocked'?'Blocked':phase==='connecting'?'…':'Off';
   const action=setup?'Return to Proton setup':phase==='off'&&quick?'Connect to '+quick:
     phase==='connected'?'Connected to '+exit:phase==='blocked'?'Web tabs blocked':phase==='connecting'?'Connecting':'Set up browser VPN';
   shield.title=action+' · Right-click or press Ctrl+Shift+U for VPN settings';
