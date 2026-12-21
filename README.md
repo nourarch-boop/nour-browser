@@ -10,7 +10,7 @@ Download the Windows ZIP from [Releases](https://github.com/nourarch-boop/nour-b
 
 For a Windows package with torrent support, put the embeddable x64 Python 3.13.17 distribution in `app/tools/torrent`. Install the Windows x64 `libtorrent==2.1.3` wheel into that same directory and include both projects' license files. The browser enables the torrent controls when the worker interpreter is present. Keep the runtime out of version control.
 
-Use **Ctrl+O** to open a local torrent or **Ctrl+Shift+J** to open the torrent panel. A magnet link can also be pasted into the address bar. Select the destination and files before starting. **Ctrl+J** opens Downloads with progress and a link back to the details. Private trackers may require the original torrent file to obtain metadata. The worker uses a separate network connection outside the browser's tab VPN.
+Use **Ctrl+O** to open a local torrent or **Ctrl+Shift+J** to open the torrent panel. A magnet link can also be pasted into the address bar. Select the destination and files before starting. **Ctrl+J** opens Downloads with progress and a link back to the details. Private trackers may require the original torrent file to obtain metadata. The worker uses a separate network connection outside the browser's tab VPN, so with the VPN on, the browser says so and asks before a torrent starts.
 
 ## Browser VPN on Windows
 
@@ -26,7 +26,7 @@ node --test tests/vpn-quick.test.cjs tests/proton-setup.test.cjs
 
 Open **VPN** and choose a country. **Set up with Proton VPN** opens an isolated account window. Follow [Proton's WireGuard steps](https://protonvpn.com/support/wireguard-configurations) for the same country. When you select **Download**, the window accepts the configuration, removes the temporary download, protects the profile using Electron safeStorage, and connects. Credentials and profiles stay out of Drive sync. Advanced retains manual import for a single-peer WireGuard configuration with an IPv4 server address, IPv4 VPN DNS and a default IPv4 route.
 
-Use the shield to reconnect when off. Right-click it or press **Ctrl+Shift+U** to switch servers or turn off the VPN. A connection left on is retried at startup. New web requests are blocked while verifying, on tunnel failure or if the Cloudflare country check fails. The check runs at connection and about every three minutes afterward. Only the browser's remote web-tab session uses the VPN. The setup window, system, external downloads and Drive sync use their normal connections.
+Use the shield to reconnect when off. Right-click it or press **Ctrl+Shift+U** to switch servers or turn off the VPN. A connection left on is retried at startup. New web requests are blocked while verifying, on tunnel failure or if the Cloudflare country check fails. The check runs at connection and about every three minutes afterward. The browser's web tabs use the VPN, and so do the home page's website icons and the YouTube lookups and downloads. The setup window, torrents, Drive sync and the rest of the system use their normal connections.
 
 ## Install on Linux x64
 

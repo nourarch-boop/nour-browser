@@ -74,8 +74,21 @@ function canMerge(executable) {
     .some(dir => dir.trim() && existsSync(path.join(dir.trim().replace(/^"|"$/g,''),name)));
 }
 
+// Which proxy yt-dlp must use, set by main.cjs: '' for the normal connection, an address when
+// the VPN is on. It throws while web tabs are blocked, so nothing goes out then.
+let currentProxy = () => '';
+function useProxy(source) { currentProxy = source; }
+// Passed in the environment, not on the command line, which other programs can list.
+function environment() {
+  const proxy = currentProxy();
+  if (!proxy) return process.env;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:https?|all|no)_proxy$/i.test(name)));
+  return {...env,HTTP_PROXY:proxy,HTTPS_PROXY:proxy,ALL_PROXY:proxy};
+}
+
 function run(executable, args, {signal, onLine, timeout, allowPlaylist = false} = {}) {
   return new Promise((resolve,reject) => {
+    const env = environment();
     const timer = timeout ? AbortSignal.timeout(timeout) : undefined;
     const cancellation = signal && timer ? AbortSignal.any([signal,timer]) : signal || timer;
     const windows = process.platform === 'win32';
@@ -89,7 +102,7 @@ function run(executable, args, {signal, onLine, timeout, allowPlaylist = false} 
       '--ignore-config',allowPlaylist ? '--yes-playlist' : '--no-playlist','--no-cache-dir','--socket-timeout','15',
       '--js-runtimes',windows && existsSync(node) ? 'node:' + node : 'node',
       ...options,...args
-    ],{stdio:['ignore','pipe','pipe'],signal:windows ? undefined : cancellation,detached:!windows,windowsHide:true});
+    ],{env,stdio:['ignore','pipe','pipe'],signal:windows ? undefined : cancellation,detached:!windows,windowsHide:true});
     const stopGroup = () => {
       if (!child.pid) return;
       if (windows) {
@@ -204,4 +217,4 @@ async function saveVideo(executable,url,height,directory,{signal,onProgress,allo
   return {path:savedPath,total:file.size};
 }
 
-module.exports = {videoAddress,playlistAddress,videoIdFromAddress,existingVideoIds,dateDirectory,inspectVideo,listPlaylistVideos,saveVideo,downloadableHeights,canMerge};
+module.exports = {useProxy,videoAddress,playlistAddress,videoIdFromAddress,existingVideoIds,dateDirectory,inspectVideo,listPlaylistVideos,saveVideo,downloadableHeights,canMerge};

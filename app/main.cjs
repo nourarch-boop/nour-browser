@@ -672,7 +672,8 @@ function createWebView(tab) {
 function navigate(tab, url) {
   if (!tab || !webAddress(url)) return;
   if (torrentURL(url)) {
-    (tab.view?.webContents || home.webContents).downloadURL(url);
+    // always the tabs' session, so the VPN covers it (Home's own session is outside the VPN)
+    session.fromPartition('persist:nour-web').downloadURL(url);
     return;
   }
   tab.view ??= createWebView(tab);
@@ -1230,7 +1231,9 @@ app.whenReady().then(async () => {
   }
   const webSession = session.fromPartition('persist:nour-web');
   if (windowsVPN) {
-    vpn = require('./vpn.cjs').installVPN({session:webSession,owner:()=>window,openTab:url=>newTab(url)});
+    vpn = require('./vpn.cjs').installVPN({session:webSession,owner:()=>window,openTab:url=>newTab(url),onChange:()=>torrents?.vpnChanged()});
+    youtube.useProxy(vpn.toolProxy);
+    require('./local-pages.cjs').serveLocalPages({local:session.defaultSession,web:webSession,vpn});
     await vpn.restore();
   }
   const hasTorrentWorker = process.platform === 'win32' && require('node:fs').existsSync(path.join(__dirname,'tools','torrent','python.exe'));
@@ -1239,7 +1242,7 @@ app.whenReady().then(async () => {
     publishDownloads();
   },{openTorrent:hasTorrentWorker ? file => torrents.addFile(file) : undefined,testDirectory:smokeTest ? path.join(app.getPath('userData'),'test-downloads') : undefined});
   if (hasTorrentWorker) {
-    torrents = installTorrents({owner:() => window,downloads});
+    torrents = installTorrents({owner:() => window,downloads,vpnOn:() => Boolean(vpn?.isOn())});
   }
   const incoming = (event,item) => {
     if (!torrents?.intercept(event,item)) downloads.start(event,item);

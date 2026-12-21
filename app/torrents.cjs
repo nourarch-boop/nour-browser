@@ -11,7 +11,7 @@ const maxBytes = 16 * 1024 * 1024;
 const isMagnet = value => typeof value === 'string' && /^magnet:\?/i.test(value.trim());
 const isTorrent = value => typeof value === 'string' && /\.torrent$/i.test(value);
 
-function installTorrents({owner, downloads}) {
+function installTorrents({owner, downloads, vpnOn = () => false}) {
   const panels = new Map();
   let current, stopping = false, lastWebPrompt = 0;
   let folder = app.getPath('downloads');
@@ -32,6 +32,29 @@ function installTorrents({owner, downloads}) {
 
   function notify(panel, event) {
     if (panel.loaded && !panel.win.isDestroyed()) panel.win.webContents.send('torrent:update', event);
+  }
+
+  // Torrents never use the tab VPN: peers see this PC's normal address. The window says so
+  // while the VPN is on, and asks once before the first contact with peers.
+  function vpnChanged() {
+    const on = vpnOn();
+    for (const panel of panels.values()) {
+      if (!on) panel.outsideVPN = false;
+      notify(panel,{kind:'vpn',on});
+    }
+  }
+  async function mayBypassVPN(panel) {
+    if (!vpnOn() || panel.outsideVPN) return true;
+    const {response} = await dialog.showMessageBox(panel.win,{
+      type:'warning',title:'Torrents · Nour Browser',noLink:true,
+      message:'Your VPN does not cover torrents.',
+      detail:'If you continue, other people sharing this torrent will see your normal IP address, not the VPN’s.',
+      buttons:['Cancel','Continue without VPN'],defaultId:0,cancelId:0
+    });
+    if (stopping || panel.win.isDestroyed()) return false;
+    if (response === 1) panel.outsideVPN = true;
+    else notify(panel,{kind:'vpn',on:vpnOn()});
+    return response === 1;
   }
 
   function stop(panel) {
@@ -198,6 +221,7 @@ function installTorrents({owner, downloads}) {
       if (action === 'ready' && !panel.loaded) {
         panel.loaded = true;
         notify(panel,{kind:'folder',folder:panel.folder});
+        notify(panel,{kind:'vpn',on:vpnOn()});
         const request = panel.pending;
         panel.pending = null;
         if (request?.file) openFile(panel,request.file);
@@ -235,8 +259,10 @@ function installTorrents({owner, downloads}) {
       }
       if (action === 'open') return await pick(panel);
       if (action === 'drop' && typeof value === 'string') return openFile(panel,value);
-      if (action === 'magnet' && isMagnet(value) && value.length <= 16384)
-        return load(panel,{action:'magnet',link:value.trim()});
+      if (action === 'magnet' && isMagnet(value) && value.length <= 16384) {
+        if (await mayBypassVPN(panel)) load(panel,{action:'magnet',link:value.trim()});
+        return;
+      }
       if (action === 'reset') {
         stop(panel);
         panel.phase = 'empty'; panel.meta = null; panel.output = '';
@@ -247,6 +273,8 @@ function installTorrents({owner, downloads}) {
         const indices = new Set(value);
         const files = panel.meta.files.filter(x=>indices.has(x.index));
         if (!files.some(f=>f.size > 0)) return;
+        const {worker} = panel;
+        if (!await mayBypassVPN(panel) || panel.phase !== 'ready' || panel.worker !== worker) return;
         panel.phase = 'starting';
         const selection = files.map(x=>x.index);
         downloads.startExternal(panel.meta.name,({signal,onProgress}) => new Promise((resolve,reject) => {
@@ -305,7 +333,7 @@ function installTorrents({owner, downloads}) {
       panel.win.destroy();
     }
   }
-  return {present,addFile,offerMagnet,openArgument,intercept,shutdown,
+  return {vpnChanged,present,addFile,offerMagnet,openArgument,intercept,shutdown,
     active:() => Array.from(panels.values()).some(panel => panel.job)};
 }
 

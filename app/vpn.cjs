@@ -52,7 +52,7 @@ function parseProfile(text){
   return {Private,Public,Psk,Address,DNS,Endpoint};
 }
 
-function installVPN({session,owner,openTab}){
+function installVPN({session,owner,openTab,onChange}){
   const dir=path.join(app.getPath('userData'),'web-vpn');
   const preference=path.join(dir,'active.json');
   const recent=path.join(dir,'quick.json');
@@ -60,6 +60,7 @@ function installVPN({session,owner,openTab}){
   let panel, processRef, selected='', exit='', phase='off', notice='', timer, lastCheck=0;
   let serial=0, busy=false, gate=false, probing=false, ending=false;
   let setup, lastVerified='';
+  const waiting=new Set();
   try { clearPending(dir); } catch { notice='Could not clear an unfinished setup. Check your profile folder.'; }
   try { lastVerified=JSON.parse(fs.readFileSync(recent,'utf8')).code; } catch {}
   const countries=()=>{
@@ -73,6 +74,11 @@ function installVPN({session,owner,openTab}){
   }
   function publish(){
     const current=state();
+    if(phase!=='connecting'){
+      for(const resolve of waiting)resolve(!gate);
+      waiting.clear();
+    }
+    onChange?.(phase);
     if(panel && !panel.isDestroyed())panel.webContents.send('vpn:state',current);
     const host=owner();
     if(host && !host.isDestroyed())host.webContents.send('browser:vpn',
@@ -155,6 +161,19 @@ function installVPN({session,owner,openTab}){
     if(!processRef || !info?.isProxy || info.host!=='127.0.0.1' || Number(info.port)!==processRef.port) return false;
     callback('nour',processRef.token);
     return true;
+  }
+  // Resolves once a connection attempt has ended: true if web traffic may go out.
+  function settled(){
+    if(phase!=='connecting')return Promise.resolve(!gate);
+    return new Promise(resolve=>waiting.add(resolve));
+  }
+  // The video downloader is a separate program, so it is told to follow the web tabs:
+  // through the tunnel when the VPN is on, and nowhere while web tabs are blocked.
+  function toolProxy(){
+    if(phase==='off')return '';
+    if(phase!=='connected' || gate || !processRef?.port)
+      throw Error('Web traffic is blocked. Reconnect or turn off the VPN, then try again.');
+    return 'http://nour:'+processRef.token+'@127.0.0.1:'+processRef.port;
   }
   app.on('login',(event,contents,details,info,cb)=>{
     if(contents && contents.session!==session)return;
@@ -373,6 +392,6 @@ function installVPN({session,owner,openTab}){
     setup?.close();
     if(panel&&!panel.isDestroyed())panel.destroy();
   }
-  return {show,quickConnect,restore,publish,stop,state};
+  return {show,quickConnect,restore,publish,stop,state,login,settled,toolProxy,isOn:()=>phase!=='off'};
 }
 module.exports={installVPN,parseProfile};

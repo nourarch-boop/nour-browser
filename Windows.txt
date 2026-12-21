@@ -18,4 +18,5 @@ pick the same server country, then Create and Download. Nour handles the import
 and tries the connection. Only rely on the connection once the country is verified.
 Right-click the shield or use Ctrl+Shift+U for countries, retry and disconnect.
 With VPN off, click the shield to reconnect to the last verified country.
-Only web tabs use this route. Drive sync and external tools remain separate.
+Web tabs, home page icons and YouTube downloads use this route. Torrents and Drive
+sync do not; the browser asks before a torrent starts while the VPN is on.

@@ -63,7 +63,7 @@ progress::-webkit-progress-bar{background:#dce6db}progress::-webkit-progress-val
 #overall{margin-top:10px}#percent{font-size:18px;font-weight:650}
 footer{gap:22px;justify-content:space-between;border-top:1px solid var(--line)}
 footer p{margin:0;max-width:465px;color:var(--sub);font-size:12px;line-height:1.5}
-#notice{background:#fff1df;border:1px solid #ead6b1;border-radius:9px;font-size:13px;padding:9px 12px;color:#77431d;overflow-wrap:anywhere}
+#vpn-note,#notice{background:#fff1df;border:1px solid #ead6b1;border-radius:9px;font-size:13px;padding:9px 12px;color:#77431d;overflow-wrap:anywhere}
 .danger{color:#a33a30}
 @media(max-height:700px){main{gap:12px;padding-block:13px}header,footer{padding-block:10px}#stats{padding:10px 0}#drop{min-height:115px;padding:8px}.hero{height:49px}}
 @media(max-width:735px){header,main,footer{padding-inline:18px}#stats>div{padding-inline:12px}footer{gap:10px}.legend{gap:10px}#saveHint{font-size:11px}}

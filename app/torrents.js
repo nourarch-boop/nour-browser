@@ -149,6 +149,7 @@ api.listen(event=>{
   switch(event.kind) {
     case 'notice':return notice(event.message);
     case 'folder':folder=event.folder;state(phase);return;
+    case 'vpn':show('vpn-note',event.on);state(phase);return;
     case 'empty':clear();state('empty');return;
     case 'magnet':clear();state('empty');$('uri').value=event.link;$('fetch').disabled=false;$('fetch').focus();return;
     case 'loading':clear();state(event.magnet?'metadata':'loading');return;
