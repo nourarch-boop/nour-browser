@@ -87,7 +87,13 @@ function installVideoFullscreen(setDesktopFullscreen) {
 }
 
 // Electron preload entry point
-const {ipcRenderer} = require('electron');
+const {ipcRenderer, webFrame} = require('electron');
+
+window.addEventListener('wheel', event => {
+  if (!event.isTrusted || !event.ctrlKey || !event.deltaY || !event.cancelable) return;
+  event.preventDefault();
+  webFrame.setZoomLevel(webFrame.getZoomLevel() + (event.deltaY < 0 ? 1 : -1));
+}, {capture:true, passive:false});
 const leaveVideo = installVideoFullscreen(enabled => ipcRenderer.send('video-fullscreen',enabled));
 ipcRenderer.on('leave-video-fullscreen', leaveVideo);
 
