@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Nour Browser · Microphone</title>
+<link rel="stylesheet" href="nour.css">
+<style>
+body{overflow:hidden;background:transparent;padding:2px 10px 20px}
+main{padding:14px 18px 16px}
+#detail{margin-top:5px;overflow-wrap:anywhere}
+#detail strong{font-weight:700}
+.note{margin-top:3px;color:var(--muted);font-size:12px}
+.row{display:flex;align-items:center;gap:8px;margin-top:14px}
+.grow{flex:1}
+.n-pill{height:34px;padding:0 16px}
+.n-pill.n-main{padding:0 20px}
+</style>
+<main class="n-card">
+<h1 class="n-h2">Use your microphone?</h1>
+<p id="detail"></p>
+<p class="note">Your choice is kept for this site. Right-click the page to change it.</p>
+<div class="row"><button id="dismiss" class="n-btn" type="button">Not now</button><span class="grow"></span><button id="block" class="n-pill" type="button">Block</button><button id="allow" class="n-pill n-main" type="button">Allow</button></div>
+</main>
+<script src="microphone.js"></script>
+</html>

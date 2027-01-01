@@ -259,6 +259,7 @@ function layout() {
   const visible = downloadsState.open && top !== 0;
   downloadsView.setVisible(visible);
   placePasswordBubble();
+  microphone?.place();
   if (!visible) return;
   const cardWidth = Math.min(420,width);
   const cardHeight = Math.max(0,Math.min(440,height-top-bottom,145 + downloadsState.entries.length*72));
@@ -270,6 +271,7 @@ function layout() {
   const children = window.contentView.children;
   if (children.indexOf(downloadsView) < children.indexOf(attachedView)) window.contentView.addChildView(downloadsView);
   placePasswordBubble();
+  microphone?.place();
 }
 function publishDownloads() {
   if (!window || window.isDestroyed()) return;
@@ -301,6 +303,7 @@ function selectTab(tab, focus = true) {
   activeTab = tab;
   const next = tab.atHome ? home : tab.view;
   if (next !== attachedView) {
+    microphone?.dismiss(); // its question belongs to the page that was in front
     if (attachedView) window.contentView.removeChildView(attachedView);
     attachedView = next;
     window.contentView.addChildView(next);
@@ -600,7 +603,8 @@ async function showPageContextMenu(contents, params) {
   items.push(
     {type:'separator'},
     {label:'New tab',click:() => newTab()},
-    {label:'Change theme',submenu:themeOptions}
+    {label:'Change theme',submenu:themeOptions},
+    ...(contents === attachedView?.webContents ? microphone?.menu(contents) || [] : [])
   );
   if (!params.isEditable && selected) {
     items.push({type:'separator'});
@@ -835,6 +839,7 @@ ipcMain.on('video-fullscreen', (event, enabled) => {
 const passwords = passwordStore(app.getPath('userData'));
 const oldVaults = vaultStore(app.getPath('userData'));
 const recentPrompts = new Map();
+let microphone;
 let passwordBubble;
 let passwordManager;
 
@@ -1301,8 +1306,14 @@ app.whenReady().then(async () => {
     'fullscreen',
     'mediaKeySystem'
   ]);
-  webSession.setPermissionRequestHandler((_contents,permission,reply) => reply(allowedWebPermissions.has(permission)));
-  webSession.setPermissionCheckHandler((_contents,permission) => allowedWebPermissions.has(permission));
+  microphone = require('./microphone.cjs').installMicrophone({folder:app.getPath('userData'),owner:() => window,
+    activeContents:() => attachedView?.webContents,preferences});
+  webSession.setPermissionRequestHandler((contents,permission,reply,details) => {
+    if (permission === 'media') microphone.request(contents,details,reply);
+    else reply(allowedWebPermissions.has(permission));
+  });
+  webSession.setPermissionCheckHandler((contents,permission,origin,details) =>
+    permission === 'media' ? microphone.check(contents,origin,details) : allowedWebPermissions.has(permission));
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'File',submenu:[
       {label:'New tab',accelerator:'Ctrl+T',click:() => newTab()},
