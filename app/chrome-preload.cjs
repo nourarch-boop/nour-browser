@@ -6,5 +6,5 @@ contextBridge.exposeInMainWorld('browser', {
   onNetworkSpeed: callback => ipcRenderer.on('browser:network-speed', (_event,speed) => callback(speed)),
   onState: callback => ipcRenderer.on('browser:state', (_event, state) => callback(state)),
   onSuggestions: callback => ipcRenderer.on('browser:address-suggestions', (_event,data) => callback(data)),
-  onFocusAddress: callback => ipcRenderer.on('browser:focus-address', () => callback())
+  onFocusAddress: callback => ipcRenderer.on('browser:focus-address', (_event,pane) => callback(pane))
 });

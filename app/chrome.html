@@ -5,43 +5,51 @@
 <title>Nour Browser</title>
 <link rel="stylesheet" href="nour.css">
 <style>
-body{background:var(--surface);user-select:none}
-/* first row, 40 px: the app's name, menus and tabs, beside Windows' own window buttons */
+body{background:var(--surface);user-select:none;overflow:hidden}
+/* first row, 40 px (38 px in split view): the app's name, menus and tabs (or global tools in split view) */
 #tabs{height:40px;display:flex;align-items:center;gap:4px;-webkit-app-region:drag;
   padding:0 calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 12px) 0 14px}
-#tabs button{-webkit-app-region:no-drag;border:0;background:transparent;border-radius:8px}
+#tabs button{-webkit-app-region:no-drag}
+#tabs :is(#menus button,#menu-all,.tab button,.new-tab-btn){border:0;background:transparent;border-radius:8px}
 .app-name{font:400 18px/1 var(--serif);white-space:nowrap}
 #version{height:18px;padding:0 7px;margin:0 8px 0 8px;border-radius:9px;background:var(--quiet);display:grid;place-items:center;letter-spacing:.6px}
 #menus{display:flex}
 #menus button{height:28px;padding:0 9px}
 #menus button:hover{background:var(--quiet)}
 #menu-all{display:none!important}
-#tab-list{display:flex;gap:4px;min-width:0;margin-left:10px;overflow:auto;scrollbar-width:none}
+#single-tabs-slot,#single-tools-slot{display:contents}
+#split-tools-slot{display:none;align-items:center;gap:6px;margin-left:auto;-webkit-app-region:no-drag}
+#global-tools{display:flex;align-items:center;gap:8px;flex:none;-webkit-app-region:no-drag}
+.tab-strip{display:flex;gap:4px;min-width:0;margin-left:10px;overflow:auto;scrollbar-width:none;-webkit-app-region:no-drag}
 .tab{position:relative;display:flex;align-items:center;flex:0 1 210px;min-width:96px;height:30px;border:1px solid transparent;border-radius:9px;color:var(--muted);-webkit-app-region:no-drag}
 .tab:hover{background:var(--quiet)}
 .tab:has([aria-current=true]){background:var(--window);border-color:var(--border);color:var(--text)}
 .tab:has([aria-current=true])::before{content:"";position:absolute;inset:-1px 9px auto;height:1px;background:var(--accent)}
-#tabs .tab button:first-child{flex:1;min-width:0;height:100%;padding:0 2px 0 10px;display:flex;align-items:center;gap:8px;text-align:left}
+.tab button:first-child{flex:1;min-width:0;height:100%;padding:0 2px 0 10px;border:0;background:transparent;border-radius:8px;display:flex;align-items:center;gap:8px;text-align:left}
 .tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tab .n-ico{width:14px;height:14px}
-#tabs .tab button:last-child{width:20px;height:20px;padding:0;margin-right:6px;border-radius:50%;display:grid;place-items:center;flex:none}
+.tab button:last-child{width:20px;height:20px;padding:0;margin-right:6px;border:0;background:transparent;border-radius:50%;display:grid;place-items:center;flex:none}
 .tab button:last-child .n-ico{width:10px;height:10px;stroke-width:2.6}
-#tabs .tab button:last-child:hover{background:var(--quiet-hover)}
-#tabs #new-tab{width:28px;height:28px;padding:0;display:grid;place-items:center;flex:none;color:var(--icon)}
-#tabs #new-tab:hover{background:var(--quiet)}
-/* second row, 46 px */
-#address-bar{display:flex;align-items:center;gap:8px;height:46px;padding:0 12px;border-bottom:1px solid var(--border)}
+.tab button:last-child:hover{background:var(--quiet-hover)}
+.new-tab-btn{width:28px;height:28px;padding:0;border:0;background:transparent;border-radius:8px;display:grid;place-items:center;flex:none;color:var(--icon);-webkit-app-region:no-drag}
+.new-tab-btn:hover{background:var(--quiet)}
+/* second row, 46 px in single view */
+.pane-chrome{position:relative;min-width:0}
+.pane-tabs{height:34px;display:flex;align-items:center;gap:4px;padding:0 8px;background:var(--surface);border-top:1px solid var(--border)}
+.pane-tabs .tab-strip{margin-left:0;flex:0 1 auto}
+.pane-tabs .tab{height:26px;min-width:80px;flex:0 1 185px}
+.pane-address{display:flex;align-items:center;gap:8px;height:46px;padding:0 12px;border-bottom:1px solid var(--border);background:var(--surface)}
 .tray{display:flex;border-radius:17px;background:var(--quiet);flex:none}
 .tray .n-round{width:36px}
 .tray .n-round:first-child{border-radius:17px 0 0 17px}.tray .n-round:last-child{border-radius:0 17px 17px 0}.tray .n-round:nth-child(2){border-radius:0}
 .tray .n-round:disabled{opacity:1;color:color-mix(in srgb,var(--icon),transparent 66%)}
 .where{flex:1;min-width:0}
 .where .n-field{padding-right:40px}
-#bookmark{position:absolute;right:3px;top:3px;width:28px;height:28px;border-radius:8px;background:transparent}
-#bookmark:not(:disabled):hover{background:var(--quiet)}
-#bookmark[aria-pressed=true]{color:var(--accent)}
-#bookmark .n-ico{position:static;width:16px;height:16px;margin:0;color:inherit}
-#bookmark[aria-pressed=true] .n-ico{fill:currentColor}
+.bookmark-btn{position:absolute;right:3px;top:3px;width:28px;height:28px;border-radius:8px;background:transparent}
+.bookmark-btn:not(:disabled):hover{background:var(--quiet)}
+.bookmark-btn[aria-pressed=true]{color:var(--accent)}
+.bookmark-btn .n-ico{position:static;width:16px;height:16px;margin:0;color:inherit}
+.bookmark-btn[aria-pressed=true] .n-ico{fill:currentColor}
 #vpn .n-ico{width:15px;height:15px}
 #vpn:hover{background:var(--quiet-hover)}
 #vpn[data-state=connected]{background:var(--accent);color:var(--accent-text)}
@@ -54,52 +62,104 @@ body{background:var(--surface);user-select:none}
 #downloads-count:empty{display:none}
 #quit-browser:hover{background:var(--danger);color:#fff}
 /* visited sites, under the address */
-#address-suggestions{position:absolute;top:86px;left:0;right:0;padding:6px 12px 8px 132px;background:var(--surface);border-bottom:1px solid var(--border);z-index:2}
-#address-suggestions [role=option]{height:32px;display:flex;align-items:center;gap:14px;padding:0 12px;border-radius:8px;cursor:pointer}
-#address-suggestions [role=option]:hover{background:var(--surface-alt)}
-#address-suggestions [role=option][aria-selected=true]{background:var(--accent);color:var(--accent-text)}
+.pane-suggestions{position:absolute;top:46px;left:0;right:0;padding:6px 12px 8px 132px;background:var(--surface);border-bottom:1px solid var(--border);z-index:3}
+.pane-suggestions [role=option]{height:32px;display:flex;align-items:center;gap:14px;padding:0 12px;border-radius:8px;cursor:pointer}
+.pane-suggestions [role=option]:hover{background:var(--surface-alt)}
+.pane-suggestions [role=option][aria-selected=true]{background:var(--accent);color:var(--accent-text)}
 .suggestion-title,.suggestion-url{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .suggestion-title{flex:0 1 auto;max-width:60%}
 .suggestion-url{flex:0 1 auto;font-size:12px;color:var(--muted)}
 [aria-selected=true] .suggestion-url{color:inherit;opacity:.85}
+/* split screen: 38 px top bar + two side-by-side panes, each with 34 px tab strip + 42 px address bar = 114 px */
+body[data-split=true] #tabs{height:38px}
+body[data-split=true] #split-tools-slot{display:flex}
+body[data-split=true] #split-tools-slot .n-round{width:30px;height:30px}
+body[data-split=true] #split-tools-slot .n-chip{height:28px;padding:0 10px}
+body[data-split=true] #panes-chrome{display:grid;grid-template-columns:var(--left-pane,minmax(0,1fr)) 5px minmax(0,1fr);height:calc(100vh - 38px - 32px);align-items:start}
+body[data-split=true] .pane-chrome[data-active=true] .pane-tabs{box-shadow:inset 0 2px 0 var(--accent)}
+body[data-split=true] .pane-address{height:42px;padding:0 10px}
+body[data-split=true] .pane-address .tray .n-round{width:32px;height:32px}
+body[data-split=true] .pane-address .n-field{height:32px}
+body[data-split=true] .pane-address .bookmark-btn{top:2px}
+body[data-split=true] .pane-suggestions{top:76px;padding:6px 10px 8px 12px}
+#split-divider{align-self:stretch;width:5px;background:var(--border);cursor:col-resize;touch-action:none;transition:background .12s}
+#split-divider:hover,#split-divider.dragging{background:var(--accent)}
 /* bottom bar, 32 px */
 #network-status{position:fixed;inset:auto 0 0;height:32px;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 12px;background:var(--surface);border-top:1px solid var(--border)}
 #network-status .n-chip{height:22px;padding:0 10px;border-radius:7px}
 #network-status output{min-width:64px;text-align:right;font-weight:700;font-size:12px;font-variant-numeric:tabular-nums}
-@media(max-width:1180px){#version,.app-name{display:none}}
-@media(max-width:900px){#menus{display:none}#menu-all{display:grid!important;place-items:center;width:28px;height:28px;padding:0}#menu-all:hover{background:var(--quiet)!important}#tab-list{margin-left:0}}
-@media(max-width:620px){#vpn b{display:none}#vpn{padding:0 9px}.tray .n-round{width:30px}#address-suggestions{padding-left:12px}}
-@media(max-width:520px){#vpn .n-tiny,#forward,#quit-browser{display:none}}
+@media(max-width:1180px){body:not([data-split=true]) :is(#version,.app-name){display:none}}
+@media(max-width:900px){#menus{display:none}#menu-all{display:grid!important;place-items:center;width:28px;height:28px;padding:0}#menu-all:hover{background:var(--quiet)!important}.tab-strip{margin-left:0}}
+@media(max-width:720px){body[data-split=true] :is(#version,.app-name){display:none}body[data-split=true] .pane-address .tray .n-round{width:28px}}
+@media(max-width:620px){#vpn b{display:none}#vpn{padding:0 9px}.tray .n-round{width:30px}.pane-suggestions{padding-left:12px}}
+@media(max-width:520px){#vpn .n-tiny,body:not([data-split=true]) #forward,#quit-browser{display:none}}
 </style>
 <svg class="defs" aria-hidden="true">
 <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></symbol>
 <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c6 6.2 6 12.8 0 19-6-6.2-6-12.8 0-19"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.5-4.5"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.7 2.9 5.9 6.5 1-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.6l6.5-1Z"/></symbol>
+<symbol id="i-split" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/></symbol>
 </svg>
 <nav id="tabs" aria-label="Menus and tabs">
 <span class="app-name">Nour Browser</span><span id="version" class="n-tiny"></span>
 <div id="menus"><button type="button" data-menu="File">File</button><button type="button" data-menu="Edit">Edit</button><button type="button" data-menu="View">View</button><button type="button" data-menu="Navigate">Navigate</button></div>
 <button id="menu-all" type="button" data-menu="" aria-label="Menu" title="Menu"><svg class="n-ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-<div id="tab-list"></div>
-<button id="new-tab" type="button" aria-label="New tab" title="New tab (Ctrl+T)"><svg class="n-ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+<div id="single-tabs-slot">
+<div id="tab-list" class="tab-strip"></div>
+<button id="new-tab" class="new-tab-btn" type="button" aria-label="New tab" title="New tab (Ctrl+T)"><svg class="n-ico" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+</div>
+<div id="split-tools-slot"></div>
 </nav>
-<form id="address-bar">
+<div id="panes-chrome">
+<section id="pane-0" class="pane-chrome" data-pane="0" aria-label="Left browser pane">
+<div id="pane-0-tabs" class="pane-tabs" hidden></div>
+<form id="address-bar" class="pane-address">
 <div class="tray">
 <button type="button" id="back" class="n-round" aria-label="Back" title="Back (Alt+Left)"><svg class="n-ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
 <button type="button" id="forward" class="n-round" aria-label="Forward" title="Forward (Alt+Right)"><svg class="n-ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
 <button type="button" id="home" class="n-round" aria-label="Home" title="Home (Ctrl+Shift+H)"><svg class="n-ico" viewBox="0 0 24 24"><use href="#i-home"/></svg></button>
 </div>
 <div class="n-search where">
-<svg class="n-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.5-4.5"/></svg>
+<svg class="n-ico" viewBox="0 0 24 24"><use href="#i-search"/></svg>
 <input id="address" class="n-field" aria-label="Address bar" placeholder="Search Google or enter a website" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-suggestions" spellcheck="false">
-<button type="button" id="bookmark" class="n-round" aria-label="Add to favourites" title="Add to favourites (Ctrl+B)" aria-pressed="false"><svg class="n-ico" viewBox="0 0 24 24"><path d="m12 2.7 2.9 5.9 6.5 1-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.6l6.5-1Z"/></svg></button>
+<button type="button" id="bookmark" class="n-round bookmark-btn" aria-label="Add to favourites" title="Add to favourites (Ctrl+B)" aria-pressed="false"><svg class="n-ico" viewBox="0 0 24 24"><use href="#i-star"/></svg></button>
 </div>
+<div id="single-tools-slot">
+<div id="global-tools">
+<button type="button" id="split-toggle" class="n-round" aria-label="Split screen" aria-pressed="false" title="Split screen and duplicate tabs (Ctrl+Shift+S)"><svg class="n-ico" viewBox="0 0 24 24"><use href="#i-split"/></svg></button>
 <button type="button" id="vpn" hidden class="n-chip" aria-label="Browser VPN" title="Browser VPN (Ctrl+Shift+U)"><svg class="n-ico" viewBox="0 0 24 24"><path d="M12 2 3.5 5.5V11c0 5 4.5 9.3 8.5 11 4-1.7 8.5-6 8.5-11V5.5Z"/></svg><span class="n-tiny">VPN</span><b>Off</b></button>
 <button type="button" id="torrents" hidden class="n-round" aria-label="Torrents" title="Torrents (Ctrl+Shift+J)"><svg class="n-ico" viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m10.5 7.6-4 7.7m7-7.7 4 7.7M8 18h8"/></svg></button>
 <button type="button" id="downloads-toggle" class="n-round" aria-label="Downloads" aria-expanded="false" title="Downloads (Ctrl+J)"><svg class="n-ico" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span id="downloads-count"></span></button>
 <button type="button" id="quit-browser" class="n-round" aria-label="Quit Nour Browser" title="Quit Nour Browser (Ctrl+Q)"><svg class="n-ico" viewBox="0 0 24 24"><path d="M12 2.5v9M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></button>
+</div>
+</div>
 </form>
-<div id="address-suggestions" role="listbox" aria-label="Recently visited websites" hidden></div>
+<div id="address-suggestions" class="pane-suggestions" role="listbox" aria-label="Recently visited websites" hidden></div>
+</section>
+<div id="split-divider" role="separator" aria-orientation="vertical" aria-label="Resize split panes" title="Drag to resize · Double-click to reset" hidden></div>
+<section id="pane-1" class="pane-chrome" data-pane="1" aria-label="Right browser pane" hidden>
+<div id="pane-1-tabs" class="pane-tabs">
+<div id="tab-list-2" class="tab-strip"></div>
+<button id="new-tab-2" class="new-tab-btn" type="button" aria-label="New tab in right pane" title="New tab in right pane"><svg class="n-ico" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+</div>
+<form id="address-bar-2" class="pane-address">
+<div class="tray">
+<button type="button" id="back-2" class="n-round" aria-label="Back" title="Back"><svg class="n-ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+<button type="button" id="forward-2" class="n-round" aria-label="Forward" title="Forward"><svg class="n-ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+<button type="button" id="home-2" class="n-round" aria-label="Home" title="Home"><svg class="n-ico" viewBox="0 0 24 24"><use href="#i-home"/></svg></button>
+</div>
+<div class="n-search where">
+<svg class="n-ico" viewBox="0 0 24 24"><use href="#i-search"/></svg>
+<input id="address-2" class="n-field" aria-label="Right pane address bar" placeholder="Search Google or enter a website" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-suggestions-2" spellcheck="false">
+<button type="button" id="bookmark-2" class="n-round bookmark-btn" aria-label="Add to favourites" title="Add to favourites" aria-pressed="false"><svg class="n-ico" viewBox="0 0 24 24"><use href="#i-star"/></svg></button>
+</div>
+</form>
+<div id="address-suggestions-2" class="pane-suggestions" role="listbox" aria-label="Recently visited websites" hidden></div>
+</section>
+</div>
 <footer id="network-status" aria-label="Network activity" title="Live traffic on this PC's main network connection">
 <label class="n-chip"><span class="n-tiny">Download</span><output id="download-speed" aria-live="off">— MB/s</output></label>
 <label class="n-chip"><span class="n-tiny">Upload</span><output id="upload-speed" aria-live="off">— MB/s</output></label>
