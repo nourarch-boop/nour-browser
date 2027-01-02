@@ -56,12 +56,24 @@ const youtubeExecutable = smokeTest && process.env.NOUR_TEST_YOUTUBE_EXECUTABLE
   ? process.env.NOUR_TEST_YOUTUBE_EXECUTABLE : path.join(__dirname,'tools',process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 const downloadsPage = path.join(__dirname, 'downloads-glass.html');
 const chromePreload = path.join(__dirname, 'chrome-preload.cjs');
+const autocorrectPreload = path.join(__dirname, 'autocorrect.js');
+const autocorrectScript = readFileSync(autocorrectPreload, 'utf8');
 const videoPreload = path.join(__dirname, 'video-fullscreen.js');
 const videoQuality = readFileSync(path.join(__dirname, 'video-quality.js'), 'utf8');
 const frameFullscreen = readFileSync(videoPreload, 'utf8').split('// Electron preload entry point')[0]
   + '\ninstallVideoFullscreen();';
-const preferences = {contextIsolation:true, sandbox:true, nodeIntegration:false, disableHtmlFullscreenWindowResize:true};
+const preferences = {contextIsolation:true, sandbox:true, nodeIntegration:false, spellcheck:true, disableHtmlFullscreenWindowResize:true};
+const SINGLE_TOP = 86;
+const SPLIT_TOP = 114;
+const SPLIT_DIVIDER = 5;
 const tabs = [];
+const panes = [
+  {index:0, tabs, activeTab:null, attachedView:null, home:null, homeReady:null, suggestionHeight:0},
+  {index:1, tabs:[], activeTab:null, attachedView:null, home:null, homeReady:null, suggestionHeight:0}
+];
+let splitScreen = false;
+let splitRatio = 0.5;
+let activePaneIndex = 0;
 let window;
 let home;
 let attachedView;
@@ -69,6 +81,39 @@ let activeTab;
 let nextId = 1;
 let stateVersion = 0;
 let homeReady;
+const isHomeContents = contents => Boolean(contents)
+  && (contents === panes[0].home?.webContents || contents === panes[1].home?.webContents);
+const visiblePanes = () => splitScreen ? panes : [panes[0]];
+const allTabs = () => splitScreen ? [...panes[0].tabs, ...panes[1].tabs] : panes[0].tabs;
+const findTabById = id => panes[0].tabs.find(tab => tab.id === id) || panes[1].tabs.find(tab => tab.id === id);
+const paneOfTab = tab => panes[1].tabs.includes(tab) ? panes[1] : panes[0].tabs.includes(tab) ? panes[0] : null;
+function paneOfContents(contents) {
+  if (!contents) return null;
+  for (const pane of visiblePanes()) {
+    if (pane.home?.webContents === contents || pane.tabs.some(tab => tab.view?.webContents === contents)) return pane;
+  }
+  return null;
+}
+function syncActiveGlobals() {
+  const pane = panes[splitScreen ? activePaneIndex : 0];
+  activeTab = pane.activeTab;
+  attachedView = pane.attachedView;
+}
+function setActivePane(index, publish = true) {
+  const next = splitScreen && index === 1 ? 1 : 0;
+  if (activePaneIndex === next) {
+    syncActiveGlobals();
+    return;
+  }
+  activePaneIndex = next;
+  syncActiveGlobals();
+  if (publish) void publishState();
+}
+function splitGeometry(totalWidth) {
+  const usable = Math.max(0, totalWidth - SPLIT_DIVIDER);
+  const leftWidth = Math.round(usable * splitRatio);
+  return {leftWidth, rightX:leftWidth + SPLIT_DIVIDER, rightWidth:Math.max(0, usable - leftWidth)};
+}
 let downloads;
 let downloadsView;
 let downloadsState = {open:false,running:0,entries:[]};
@@ -82,7 +127,7 @@ let websiteStylesheet = '';
 let themeColors;
 const worn = new WeakMap();
 function dress(contents) {
-  if (contents.isDestroyed() || contents === home?.webContents || contents.session !== session.defaultSession) return;
+  if (contents.isDestroyed() || isHomeContents(contents) || contents.session !== session.defaultSession) return;
   const previous = worn.get(contents);
   const css = themeColors && ':root{color-scheme:' + themeColors.scheme + ';'
     + themeColors.roles.map(([role,color]) => '--' + role + ':' + color).join(';') + '}';
@@ -105,7 +150,6 @@ function refreshLook() {
   if (window && !window.isDestroyed()) window.setTitleBarOverlay?.(windowButtons());
 }
 nativeTheme.on('updated',refreshLook);
-let addressSuggestionHeight = 0;
 const websiteFonts = {
   system:'system-ui,sans-serif',
   notoSans:'"Noto Sans","Noto Sans Arabic",system-ui,sans-serif',
@@ -171,13 +215,12 @@ function searchAddress(value) {
   return url || 'https://www.google.com/search?' + new URLSearchParams({q:raw});
 }
 function addressOf(tab) {
-  return tab?.atHome ? '' : webAddress(tab?.view?.webContents.getURL()) || tab?.pending || '';
+  return tab?.atHome ? '' : webAddress(tab?.view?.webContents.getURL()) || tab?.pending || tab?.lazyUrl || '';
 }
 
-async function publishState() {
-  if (!window || window.isDestroyed() || !activeTab) return;
-  const version = ++stateVersion;
-  const tab = activeTab;
+async function paneSnapshot(pane) {
+  const tab = pane.activeTab;
+  if (!tab) return {tabs:[], active:0, url:'', saved:false, back:false, forward:false};
   const url = addressOf(tab);
   let saved = false;
   if (url) {
@@ -186,14 +229,40 @@ async function publishState() {
       saved = await home.webContents.executeJavaScript('desktopIsFavorite(' + JSON.stringify(url) + ')');
     } catch {}
   }
-  if (version !== stateVersion || window.isDestroyed()) return;
   const navigation = tab.view?.webContents.navigationHistory;
+  const hasPage = Boolean(tab.view || tab.lazyUrl);
+  return {
+    tabs:pane.tabs.map(item => ({
+      id:item.id,
+      home:item.atHome,
+      title:item.atHome ? 'Home' : item.title || item.pending || item.lazyUrl || 'Loading…'
+    })),
+    active:tab.id,
+    url,
+    saved,
+    back:!tab.atHome && hasPage,
+    forward:tab.atHome ? hasPage : Boolean(navigation?.canGoForward())
+  };
+}
+
+async function publishState() {
+  if (!window || window.isDestroyed() || !panes[0].activeTab) return;
+  const version = ++stateVersion;
+  const splitItem = Menu.getApplicationMenu()?.getMenuItemById('toggle-split-screen');
+  if (splitItem) splitItem.checked = splitScreen;
+  const paneStates = splitScreen
+    ? await Promise.all([paneSnapshot(panes[0]), paneSnapshot(panes[1])])
+    : [await paneSnapshot(panes[0])];
+  if (version !== stateVersion || window.isDestroyed()) return;
+  const current = paneStates[splitScreen ? activePaneIndex : 0] || paneStates[0];
   window.webContents.send('browser:state', {
     version:app.getVersion(),
-    tabs:tabs.map(item => ({id:item.id, home:item.atHome, title:item.atHome ? 'Home' : item.title || item.pending || 'Loading…'})),
-    active:tab.id, url, saved, torrentsAvailable:Boolean(torrents),
-    back:!tab.atHome && Boolean(tab.view),
-    forward:tab.atHome ? Boolean(tab.view) : Boolean(navigation?.canGoForward())
+    torrentsAvailable:Boolean(torrents),
+    split:splitScreen,
+    splitRatio,
+    activePane:splitScreen ? activePaneIndex : 0,
+    panes:paneStates,
+    ...current
   });
 }
 // "Press Esc to exit full screen", drawn by the browser above the page when a page takes
@@ -236,40 +305,83 @@ function setWindowFullscreen(videoFullscreen = false) {
   else hideFullscreenHint();
   if (!smokeTest || testWindowMode) window.setFullScreen(browserFullscreen || videoFullscreen);
 }
+function fullscreenVideoTab() {
+  for (const pane of visiblePanes()) {
+    if (pane.activeTab?.videoFullscreen && !pane.activeTab.atHome) return pane.activeTab;
+  }
+  return null;
+}
 function toggleBrowserFullscreen() {
-  if (activeTab?.videoFullscreen) {
-    const contents = activeTab.view.webContents;
-    contents.send('leave-video-fullscreen');
-    contents.executeJavaScript('document.fullscreenElement && document.exitFullscreen()').catch(() => {});
-    activeTab.videoFullscreen = false;
+  const videoTab = fullscreenVideoTab();
+  if (videoTab) {
+    const contents = videoTab.view?.webContents;
+    contents?.send('leave-video-fullscreen');
+    contents?.executeJavaScript('document.fullscreenElement && document.exitFullscreen()').catch(() => {});
+    videoTab.videoFullscreen = false;
   } else {
     browserFullscreen = !browserFullscreen;
   }
   setWindowFullscreen();
   layout();
 }
+function raiseOverlays() {
+  if (!window || window.isDestroyed()) return;
+  const children = window.contentView.children;
+  const topPaneIndex = Math.max(...visiblePanes().map(pane => children.indexOf(pane.attachedView)));
+  for (const overlay of [downloadsView, passwordBubble?.view, microphone?.asking()?.view, fullscreenHint]) {
+    if (!overlay) continue;
+    const idx = children.indexOf(overlay);
+    if (idx >= 0 && idx < topPaneIndex) window.contentView.addChildView(overlay);
+  }
+}
 function layout() {
-  if (!attachedView) return;
+  if (!window || window.isDestroyed() || !panes[0].attachedView) return;
   const {width, height} = window.getContentBounds();
   placeFullscreenHint();
-  const top = activeTab?.videoFullscreen && !activeTab.atHome ? 0 : 86 + addressSuggestionHeight;
-  const bottom = top === 0 ? 0 : 32;
-  attachedView.setBounds({x:0,y:top,width,height:Math.max(0,height-top-bottom)});
+  const videoTab = fullscreenVideoTab();
+  const baseTop = videoTab ? 0 : splitScreen ? SPLIT_TOP : SINGLE_TOP;
+  const bottom = baseTop === 0 ? 0 : 32;
+  if (videoTab) {
+    for (const pane of visiblePanes()) {
+      if (!pane.attachedView) continue;
+      if (pane.activeTab === videoTab) {
+        pane.attachedView.setVisible(true);
+        pane.attachedView.setBounds({x:0,y:0,width,height});
+      } else {
+        pane.attachedView.setVisible(false);
+      }
+    }
+  } else if (!splitScreen) {
+    const top = SINGLE_TOP + panes[0].suggestionHeight;
+    panes[0].attachedView.setVisible(true);
+    panes[0].attachedView.setBounds({x:0,y:top,width,height:Math.max(0,height-top-bottom)});
+  } else {
+    const {leftWidth, rightX, rightWidth} = splitGeometry(width);
+    const top0 = SPLIT_TOP + panes[0].suggestionHeight;
+    const top1 = SPLIT_TOP + panes[1].suggestionHeight;
+    panes[0].attachedView.setVisible(true);
+    panes[0].attachedView.setBounds({x:0,y:top0,width:leftWidth,height:Math.max(0,height-top0-bottom)});
+    if (panes[1].attachedView) {
+      panes[1].attachedView.setVisible(true);
+      panes[1].attachedView.setBounds({x:rightX,y:top1,width:rightWidth,height:Math.max(0,height-top1-bottom)});
+    }
+  }
   if (!downloadsView) return;
-  const visible = downloadsState.open && top !== 0;
+  const visible = downloadsState.open && baseTop !== 0;
   downloadsView.setVisible(visible);
   placePasswordBubble();
   microphone?.place();
-  if (!visible) return;
+  if (!visible) {
+    raiseOverlays();
+    return;
+  }
   const cardWidth = Math.min(420,width);
-  const cardHeight = Math.max(0,Math.min(440,height-top-bottom,145 + downloadsState.entries.length*72));
-  const desired = downloadsPosition || {x:width-cardWidth-12,y:top};
+  const cardHeight = Math.max(0,Math.min(440,height-baseTop-bottom,145 + downloadsState.entries.length*72));
+  const desired = downloadsPosition || {x:width-cardWidth-12,y:baseTop};
   const x = Math.max(0,Math.min(width-cardWidth,desired.x));
-  const y = Math.max(top,Math.min(height-bottom-cardHeight,desired.y));
+  const y = Math.max(baseTop,Math.min(height-bottom-cardHeight,desired.y));
   downloadsView.setBounds({x,y,width:cardWidth,height:cardHeight});
-  // above the page (a tab's page is added on top when it's switched to)
-  const children = window.contentView.children;
-  if (children.indexOf(downloadsView) < children.indexOf(attachedView)) window.contentView.addChildView(downloadsView);
+  raiseOverlays();
   placePasswordBubble();
   microphone?.place();
 }
@@ -287,70 +399,272 @@ async function toggleDownloads() {
   if (downloadsView.getVisible()) downloadsView.webContents.focus();
   else attachedView?.webContents.focus();
 }
-function selectTab(tab, focus = true) {
-  if (!tab) return;
-  if (tab !== activeTab) {
+function materializeLazyTab(tab) {
+  if (!tab || tab.atHome || tab.view || !tab.lazyUrl) return;
+  const url = tab.lazyUrl;
+  tab.lazyUrl = '';
+  tab.view = createWebView(tab);
+  tab.pending = url;
+  tab.view.webContents.loadURL(url).catch(error => {
+    if (error.code === 'ERR_ABORTED' || !tab.view?.webContents || tab.view.webContents.isDestroyed()) return;
+    tab.pending = '';
+    tab.title = 'Page unavailable';
+    tab.view.webContents.loadURL('data:text/plain;charset=utf-8,Unable%20to%20load%20this%20page.').catch(() => {});
+    void publishState();
+  });
+}
+function selectTabInPane(pane, tab, focus = true) {
+  if (!pane || !tab || !pane.tabs.includes(tab)) return;
+  if (tab !== pane.activeTab) {
     hideUnpinnedDownloads();
-    if (addressSuggestionHeight) { addressSuggestionHeight = 0; layout(); }
+    if (pane.suggestionHeight) { pane.suggestionHeight = 0; layout(); }
   }
   // the "Save password?" card belongs to the page you signed in on
-  if (passwordBubble && (passwordBubble.tab !== tab || tab.atHome)) closePasswordBubble();
-  if (activeTab && (tab !== activeTab || tab.atHome) && activeTab.videoFullscreen) {
-    activeTab.videoFullscreen = false;
-    activeTab.view?.webContents.send('leave-video-fullscreen');
+  if (passwordBubble && passwordBubble.pane === pane && (passwordBubble.tab !== tab || tab.atHome)) closePasswordBubble();
+  if (pane.activeTab && (tab !== pane.activeTab || tab.atHome) && pane.activeTab.videoFullscreen) {
+    pane.activeTab.videoFullscreen = false;
+    pane.activeTab.view?.webContents.send('leave-video-fullscreen');
     setWindowFullscreen();
   }
-  activeTab = tab;
-  const next = tab.atHome ? home : tab.view;
-  if (next !== attachedView) {
-    microphone?.dismiss(); // its question belongs to the page that was in front
-    if (attachedView) window.contentView.removeChildView(attachedView);
-    attachedView = next;
-    window.contentView.addChildView(next);
-    layout();
+  if (!tab.atHome) materializeLazyTab(tab);
+  pane.activeTab = tab;
+  const next = tab.atHome ? pane.home : tab.view;
+  if (next !== pane.attachedView) {
+    if (microphone?.asking()?.contents === pane.attachedView?.webContents) microphone.dismiss();
+    if (pane.attachedView && window && !window.isDestroyed()) window.contentView.removeChildView(pane.attachedView);
+    pane.attachedView = next;
+    if (next && window && !window.isDestroyed()) window.contentView.addChildView(next);
   }
-  if (tab.atHome) {
-    homeReady.then(() => {
-      if (activeTab === tab && tab.atHome) {
-        return home.webContents.executeJavaScript('desktopActivateHomeTab(' + tab.id + ')');
+  if (focus || !splitScreen) activePaneIndex = pane.index;
+  syncActiveGlobals();
+  layout();
+  if (tab.atHome && pane.homeReady) {
+    pane.homeReady.then(() => {
+      if (pane.activeTab === tab && tab.atHome && !pane.home.webContents.isDestroyed()) {
+        return pane.home.webContents.executeJavaScript('desktopActivateHomeTab(' + tab.id + ')');
       }
     }).catch(() => {});
   }
-  if (focus) next.webContents.focus();
+  if (focus && next && !next.webContents.isDestroyed()) next.webContents.focus();
   void publishState();
+}
+function selectTab(tab, focus = true) {
+  const pane = paneOfTab(tab);
+  if (pane) selectTabInPane(pane, tab, focus);
 }
 // Like Chrome and Edge: a new blank tab puts the cursor in the address bar, ready to type
 // a website or a search. Until the toolbar has loaded (at start), the request waits for it.
 let chromeReady = false;
 let addressFocusPending = false;
-function focusAddressBar() {
+let addressFocusPane = 0;
+function focusAddressBar(paneIndex = activePaneIndex) {
   if (!window || window.isDestroyed()) return;
+  const target = splitScreen && paneIndex === 1 ? 1 : 0;
+  setActivePane(target, false);
   window.webContents.focus();
-  if (chromeReady) window.webContents.send('browser:focus-address');
-  else addressFocusPending = true;
+  if (chromeReady) window.webContents.send('browser:focus-address', target);
+  else {
+    addressFocusPending = true;
+    addressFocusPane = target;
+  }
 }
-function newTab(url = '') {
+function newTab(url = '', paneIndex = activePaneIndex) {
+  const target = splitScreen && paneIndex === 1 ? 1 : 0;
+  const pane = panes[target];
   const tab = {id:nextId++, atHome:true, title:'', pending:'', view:null};
-  tabs.push(tab);
-  selectTab(tab, Boolean(url));
+  pane.tabs.push(tab);
+  setActivePane(target, false);
+  selectTabInPane(pane, tab, Boolean(url));
   if (url) navigate(tab, url);
-  else focusAddressBar();
+  else focusAddressBar(target);
   return tab;
 }
+function createHomeView(paneIndex) {
+  const view = new WebContentsView({webPreferences:{...preferences,preload:path.join(__dirname,'home-preload.cjs')}});
+  attachContextMenu(view.webContents);
+  view.webContents.on('focus', () => setActivePane(paneIndex));
+  view.webContents.on('will-navigate', (event,url) => {
+    event.preventDefault();
+    const destination = webAddress(event.url || url);
+    const pane = panes[paneIndex];
+    if (destination && pane.activeTab) {
+      setActivePane(paneIndex, false);
+      navigate(pane.activeTab, destination);
+    }
+  });
+  view.webContents.setWindowOpenHandler(({url}) => {
+    if (webAddress(url)) {
+      const pane = panes[paneIndex];
+      const tab = pane.activeTab;
+      setImmediate(() => {
+        if (tab) {
+          setActivePane(paneIndex, false);
+          navigate(tab, url);
+        }
+      });
+    }
+    return {action:'deny'};
+  });
+  return view;
+}
+function ensureRightHome() {
+  if (!panes[1].home || panes[1].home.webContents.isDestroyed()) {
+    panes[1].home = createHomeView(1);
+    panes[1].homeReady = panes[1].home.webContents.loadFile(homePage);
+  }
+  return panes[1].homeReady;
+}
+function cloneTabDescriptor(srcTab) {
+  const url = addressOf(srcTab);
+  if (srcTab.atHome || !url) {
+    return {id:nextId++, atHome:true, title:'', pending:'', view:null, sourceHomeId:srcTab.id};
+  }
+  return {id:nextId++, atHome:false, title:srcTab.title || '', pending:url, lazyUrl:url, view:null};
+}
+async function copyHomeDrafts(pairs) {
+  if (!pairs.length || !panes[0].homeReady || !panes[1].homeReady) return;
+  try {
+    await Promise.all([panes[0].homeReady, panes[1].homeReady]);
+    if (panes[0].home.webContents.isDestroyed() || panes[1].home.webContents.isDestroyed()) return;
+    const ids = pairs.map(([fromId]) => fromId);
+    const drafts = await panes[0].home.webContents.executeJavaScript(`(() => {
+      if (homeSearchTab !== undefined) homeSearchDrafts.set(homeSearchTab, query.value);
+      return ${JSON.stringify(ids)}.map(id => homeSearchDrafts.get(id) || '');
+    })()`);
+    const entries = pairs.map(([, toId], idx) => [toId, drafts[idx] || '']);
+    await panes[1].home.webContents.executeJavaScript(`(() => {
+      for (const [id, text] of ${JSON.stringify(entries)}) {
+        homeSearchDrafts.set(id, text);
+        if (homeSearchTab === id) query.value = text;
+      }
+    })()`);
+  } catch {}
+}
+function enterSplitScreen(onlyTab = null) {
+  if (splitScreen) return;
+  ensureRightHome();
+  const sourceTabs = onlyTab ? [onlyTab] : [...panes[0].tabs];
+  const activeIdx = onlyTab ? 0 : Math.max(0, sourceTabs.indexOf(panes[0].activeTab));
+  splitScreen = true;
+  panes[1].tabs = [];
+  panes[1].suggestionHeight = 0;
+  const homePairs = [];
+  for (const src of sourceTabs) {
+    const copy = cloneTabDescriptor(src);
+    if (copy.sourceHomeId) {
+      homePairs.push([copy.sourceHomeId, copy.id]);
+      delete copy.sourceHomeId;
+    }
+    panes[1].tabs.push(copy);
+  }
+  const chosen = panes[1].tabs[activeIdx] || panes[1].tabs[0];
+  // Eagerly load up to 6 duplicated website tabs so both sides render live side by side.
+  let eagerCount = 0;
+  if (chosen && !chosen.atHome) {
+    materializeLazyTab(chosen);
+    eagerCount++;
+  }
+  for (const tab of panes[1].tabs) {
+    if (eagerCount >= 6) break;
+    if (!tab.atHome && !tab.view) {
+      materializeLazyTab(tab);
+      eagerCount++;
+    }
+  }
+  selectTabInPane(panes[1], chosen, false);
+  void copyHomeDrafts(homePairs);
+  layout();
+  void publishState();
+}
+function exitSplitScreen(keepPaneIndex = 0) {
+  if (!splitScreen) return;
+  if (keepPaneIndex === 1 && panes[1].tabs.length) {
+    if (panes[0].attachedView && window && !window.isDestroyed()) {
+      window.contentView.removeChildView(panes[0].attachedView);
+    }
+    if (panes[1].attachedView && window && !window.isDestroyed()) {
+      window.contentView.removeChildView(panes[1].attachedView);
+    }
+    for (const tab of panes[0].tabs) {
+      tab.view?.webContents.close();
+      panes[0].homeReady?.then(() => panes[0].home.webContents.executeJavaScript('desktopForgetHomeTab(' + tab.id + ')')).catch(() => {});
+    }
+    const keptTabs = [...panes[1].tabs];
+    const keptActive = panes[1].activeTab || keptTabs[0];
+    panes[0].tabs.length = 0;
+    panes[0].tabs.push(...keptTabs);
+    panes[0].activeTab = null;
+    panes[0].attachedView = null;
+    panes[0].suggestionHeight = 0;
+    panes[1].tabs = [];
+    panes[1].activeTab = null;
+    panes[1].attachedView = null;
+    panes[1].suggestionHeight = 0;
+    splitScreen = false;
+    activePaneIndex = 0;
+    selectTabInPane(panes[0], keptActive, true);
+    return;
+  }
+  if (panes[1].attachedView && window && !window.isDestroyed()) {
+    window.contentView.removeChildView(panes[1].attachedView);
+  }
+  for (const tab of panes[1].tabs) {
+    if (passwordBubble?.tab === tab) closePasswordBubble();
+    tab.view?.webContents.close();
+    panes[1].homeReady?.then(() => panes[1].home.webContents.executeJavaScript('desktopForgetHomeTab(' + tab.id + ')')).catch(() => {});
+  }
+  panes[1].tabs = [];
+  panes[1].activeTab = null;
+  panes[1].attachedView = null;
+  panes[1].suggestionHeight = 0;
+  splitScreen = false;
+  activePaneIndex = 0;
+  syncActiveGlobals();
+  layout();
+  panes[0].attachedView?.webContents.focus();
+  void publishState();
+}
+function toggleSplitScreen() {
+  if (splitScreen) exitSplitScreen(0);
+  else enterSplitScreen();
+}
+function duplicateTab(tab, targetPaneIndex = paneOfTab(tab)?.index ?? 0) {
+  const sourcePane = paneOfTab(tab);
+  if (!sourcePane) return null;
+  if (targetPaneIndex === 1 && !splitScreen) {
+    enterSplitScreen(tab);
+    return panes[1].activeTab;
+  }
+  const destPane = panes[splitScreen && targetPaneIndex === 1 ? 1 : 0];
+  const copy = cloneTabDescriptor(tab);
+  delete copy.sourceHomeId;
+  const insertAt = destPane === sourcePane ? sourcePane.tabs.indexOf(tab) + 1 : destPane.tabs.length;
+  destPane.tabs.splice(insertAt, 0, copy);
+  if (!copy.atHome) materializeLazyTab(copy);
+  selectTabInPane(destPane, copy, true);
+  return copy;
+}
 function closeTab(tab) {
-  if (!tab) return;
-  const index = tabs.indexOf(tab);
+  const pane = paneOfTab(tab);
+  if (!pane) return;
+  const index = pane.tabs.indexOf(tab);
   if (index < 0) return;
-  if (tabs.length === 1) {
+  if (pane.tabs.length === 1) {
+    if (splitScreen) {
+      exitSplitScreen(pane.index === 0 ? 1 : 0);
+      return;
+    }
     window.close();
     return;
   }
-  tabs.splice(index, 1);
-  if (activeTab === tab) {
-    selectTab(tabs[Math.min(index,tabs.length-1)]);
+  pane.tabs.splice(index, 1);
+  if (passwordBubble?.tab === tab) closePasswordBubble();
+  if (pane.activeTab === tab) {
+    selectTabInPane(pane, pane.tabs[Math.min(index, pane.tabs.length - 1)], pane.index === activePaneIndex);
   }
   tab.view?.webContents.close();
-  homeReady.then(() => home.webContents.executeJavaScript('desktopForgetHomeTab(' + tab.id + ')')).catch(() => {});
+  pane.homeReady?.then(() => pane.home.webContents.executeJavaScript('desktopForgetHomeTab(' + tab.id + ')')).catch(() => {});
+  syncActiveGlobals();
   void publishState();
 }
 const youtubeResolutions = new Map();
@@ -437,7 +751,7 @@ async function noteYouTubePlayback(tab,address,getCurrentVideo = () => youtube.v
   if (!finished || finished.url !== previous || finished.playlist !== youtubePlaylist(address) || tab.atHome) return;
   const profile = await selectedProfile();
   if (!await youtubeAutoEnabled(profile)) return;
-  if (!tabs.includes(tab) || tab.atHome || tab.lastYoutubeVideo !== url || getCurrentVideo() !== url) return;
+  if (!allTabs().includes(tab) || tab.atHome || tab.lastYoutubeVideo !== url || getCurrentVideo() !== url) return;
   const offered = tab.youtubeAutoOffered ??= new Set();
   if (offered.has(url)) return;
   if (offered.size >= 128) offered.delete(offered.values().next().value);
@@ -455,7 +769,7 @@ function youtubeEventTab(event) {
   const contents = event.sender;
   const frame = event.senderFrame;
   if (!frame || frame !== contents.mainFrame || !youtube.videoAddress(frame.url)) return;
-  return tabs.find(candidate => candidate.view?.webContents === contents);
+  return allTabs().find(candidate => candidate.view?.webContents === contents);
 }
 ipcMain.on('youtube:video-playing',event => {
   const tab = youtubeEventTab(event);
@@ -467,9 +781,11 @@ ipcMain.on('youtube:video-ended',(event,address) => {
 });
 
 ipcMain.on('youtube:open-picker',event => {
-  const contents = activeTab?.view?.webContents;
-  if (!contents || activeTab.atHome || event.sender !== contents || event.senderFrame !== contents.mainFrame) return;
-  showYouTubePicker();
+  const pane = visiblePanes().find(candidate => !candidate.activeTab?.atHome && candidate.activeTab?.view?.webContents === event.sender);
+  const contents = pane?.activeTab?.view?.webContents;
+  if (!contents || event.senderFrame !== contents.mainFrame) return;
+  setActivePane(pane.index, false);
+  showYouTubePicker(addressOf(pane.activeTab));
 });
 
 const activeYouTubeIds = new Set();
@@ -565,11 +881,14 @@ ipcMain.handle('youtube:picker',async (event,action,payload) => {
 
 function canShowContextMenu(contents) {
   return window && !window.isDestroyed() && (
-    contents === window.webContents || contents === attachedView?.webContents
+    contents === window.webContents || visiblePanes().some(pane => contents === pane.attachedView?.webContents)
   );
 }
 async function showPageContextMenu(contents, params) {
   if (!canShowContextMenu(contents)) return;
+  const contextPane = paneOfContents(contents);
+  if (contextPane) setActivePane(contextPane.index, false);
+  const targetPaneIndex = contextPane?.index ?? activePaneIndex;
   await homeReady;
   const theme = await home.webContents.executeJavaScript('desktopThemeMenu()');
   if (!canShowContextMenu(contents)) return;
@@ -579,7 +898,26 @@ async function showPageContextMenu(contents, params) {
   }
   const link = webAddress(params.linkURL);
   if (link) {
-    items.push({label:'Open link in new tab',click:() => newTab(link)},{type:'separator'});
+    items.push({label:'Open link in new tab',click:() => newTab(link, targetPaneIndex)});
+    if (splitScreen) {
+      items.push({label:'Open link in other pane',click:() => newTab(link, targetPaneIndex === 0 ? 1 : 0)});
+    }
+    items.push({type:'separator'});
+  }
+  const misspelled = params.isEditable && typeof params.misspelledWord === 'string' ? params.misspelledWord.trim() : '';
+  if (misspelled) {
+    const suggestions = Array.isArray(params.dictionarySuggestions) ? params.dictionarySuggestions.slice(0, 5) : [];
+    if (suggestions.length) {
+      for (const word of suggestions) {
+        items.push({label:word, click:() => contents.replaceMisspelling(word)});
+      }
+    } else {
+      items.push({label:'No spelling suggestions', enabled:false});
+    }
+    items.push(
+      {label:'Add to dictionary', click:() => contents.session.addWordToSpellCheckerDictionary(misspelled)},
+      {type:'separator'}
+    );
   }
   const selected = Boolean(params.selectionText?.trim());
   const edit = params.editFlags || {};
@@ -594,22 +932,23 @@ async function showPageContextMenu(contents, params) {
   themeOptions.push({type:'separator'},{
     label:'Appearance settings…',
     click:() => {
-      if (!activeTab.atHome) newTab();
+      const targetHome = panes[targetPaneIndex]?.home || home;
+      if (!panes[targetPaneIndex]?.activeTab?.atHome) newTab('', targetPaneIndex);
       // the settings open on Home, so the keys go there, not to the address bar
-      home.webContents.focus();
-      home.webContents.executeJavaScript('openAppearance()').catch(console.error);
+      targetHome.webContents.focus();
+      targetHome.webContents.executeJavaScript('openAppearance()').catch(console.error);
     }
   });
   items.push(
     {type:'separator'},
-    {label:'New tab',click:() => newTab()},
+    {label:'New tab',click:() => newTab('', targetPaneIndex)},
     {label:'Change theme',submenu:themeOptions},
-    ...(contents === attachedView?.webContents ? microphone?.menu(contents) || [] : [])
+    ...(visiblePanes().some(pane => contents === pane.attachedView?.webContents) ? microphone?.menu(contents) || [] : [])
   );
   if (!params.isEditable && selected) {
     items.push({type:'separator'});
     for (const {id,label,address} of selectionSearches(params.selectionText)) {
-      items.push({id,label,click:() => newTab(address)});
+      items.push({id,label,click:() => newTab(address, targetPaneIndex)});
     }
   }
   Menu.buildFromTemplate(items).popup({window});
@@ -621,6 +960,10 @@ function createWebView(tab) {
   const view = new WebContentsView({webPreferences:{...preferences,partition:'persist:nour-web',preload:videoPreload}});
   const contents = view.webContents;
   attachContextMenu(contents);
+  contents.on('focus', () => {
+    const pane = paneOfTab(tab);
+    if (pane) setActivePane(pane.index);
+  });
   contents.on('dom-ready', () => {
     tab.stylePage = {ready:true,css:''};
     applyWebsiteTypography(tab);
@@ -629,45 +972,49 @@ function createWebView(tab) {
     const frame = contents.mainFrame.framesInSubtree.find(candidate =>
       candidate.processId === processId && candidate.routingId === routingId);
     if (frame && (webAddress(frame.url) || frame.url === 'about:blank' || frame.url === 'about:srcdoc')) {
-      frame.executeJavaScript(mainFrame ? videoQuality : videoQuality + '\n' + frameFullscreen).catch(() => {});
+      frame.executeJavaScript(mainFrame ? videoQuality : videoQuality + '\n' + frameFullscreen + '\n' + autocorrectScript).catch(() => {});
     }
   });
   // Esc always leaves a page's full screen: caught here, before the page or one of its
   // frames (where the page's own Esc handling doesn't reach) can see or swallow it.
   contents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.key !== 'Escape' || tab !== activeTab || !tab.videoFullscreen) return;
+    if (input.type !== 'keyDown' || input.key !== 'Escape' || !tab.videoFullscreen) return;
     event.preventDefault();
     toggleBrowserFullscreen();
   });
   contents.on('enter-html-full-screen', () => {
-    if (tab === activeTab && !tab.atHome) {
+    const pane = paneOfTab(tab);
+    if (pane && tab === pane.activeTab && !tab.atHome) {
       tab.videoFullscreen = true;
       setWindowFullscreen(true);
       layout();
     }
   });
   contents.on('leave-html-full-screen', () => {
+    const wasFullscreen = tab.videoFullscreen;
     tab.videoFullscreen = false;
-    if (tab === activeTab) {
-      setWindowFullscreen();
+    if (wasFullscreen) {
+      setWindowFullscreen(Boolean(fullscreenVideoTab()));
       layout();
     }
   });
   contents.on('did-start-navigation', (_event, _url, sameDocument, mainFrame) => {
     if (!mainFrame || sameDocument) return;
     tab.stylePage = undefined;
-    if (tab === activeTab) hideUnpinnedDownloads();
+    const pane = paneOfTab(tab);
+    if (pane && tab === pane.activeTab) hideUnpinnedDownloads();
     if (!tab.videoFullscreen) return;
     tab.videoFullscreen = false;
-    if (tab === activeTab) {
-      setWindowFullscreen();
-      layout();
-    }
+    setWindowFullscreen(Boolean(fullscreenVideoTab()));
+    layout();
   });
   contents.setWindowOpenHandler(({url}) => {
     if (torrents?.offerMagnet(url,true)) return {action:'deny'};
     if (torrentURL(url)) setImmediate(() => {if (!contents.isDestroyed()) contents.downloadURL(url);});
-    else if (webAddress(url)) setImmediate(() => newTab(url));
+    else if (webAddress(url)) {
+      const targetPane = paneOfTab(tab)?.index ?? activePaneIndex;
+      setImmediate(() => newTab(url, targetPane));
+    }
     return {action:'deny'};
   });
   for (const name of ['will-navigate','will-redirect']) {
@@ -709,48 +1056,60 @@ function navigate(tab, url) {
     session.fromPartition('persist:nour-web').downloadURL(url);
     return;
   }
+  tab.lazyUrl = '';
   tab.view ??= createWebView(tab);
   tab.atHome = false;
   tab.pending = url;
   tab.title = '';
   selectTab(tab);
   tab.view.webContents.loadURL(url).catch(error => {
-    if (error.code === 'ERR_ABORTED' || tab.view.webContents.isDestroyed()) return;
+    if (error.code === 'ERR_ABORTED' || !tab.view?.webContents || tab.view.webContents.isDestroyed()) return;
     tab.pending = '';
     tab.title = 'Page unavailable';
     tab.view.webContents.loadURL('data:text/plain;charset=utf-8,Unable%20to%20load%20this%20page.').catch(() => {});
     void publishState();
   });
 }
-function pageHistory(action) {
-  const tab = activeTab;
+function pageHistory(action, paneIndex = activePaneIndex) {
+  const pane = panes[splitScreen && paneIndex === 1 ? 1 : 0];
+  const tab = pane.activeTab;
+  if (!tab) return;
+  setActivePane(pane.index, false);
   const navigation = tab.view?.webContents.navigationHistory;
   if (action === 'home' || (action === 'back' && !navigation?.canGoBack())) {
     hideUnpinnedDownloads();
     tab.atHome = true;
-    selectTab(tab);
+    selectTabInPane(pane, tab);
   } else if (action === 'back' && !tab.atHome) {
     navigation.goBack();
-  } else if (action === 'forward' && tab.atHome && tab.view) {
+  } else if (action === 'forward' && tab.atHome && (tab.view || tab.lazyUrl)) {
     tab.atHome = false;
-    selectTab(tab);
+    selectTabInPane(pane, tab);
   } else if (action === 'forward' && navigation?.canGoForward()) {
     navigation.goForward();
   }
 }
-async function bookmark() {
-  const actual = !activeTab?.atHome && activeTab?.view?.webContents;
-  const url = actual && webAddress(actual.getURL());
+async function bookmark(paneIndex = activePaneIndex) {
+  const pane = panes[splitScreen && paneIndex === 1 ? 1 : 0];
+  const tab = pane.activeTab;
+  const actual = !tab?.atHome && tab?.view?.webContents;
+  const url = (actual && webAddress(actual.getURL())) || (!tab?.atHome && webAddress(tab?.lazyUrl));
   if (!url) return;
-  const args = [url,actual.getTitle()].map(value => JSON.stringify(value)).join(',');
+  const title = (actual && actual.getTitle()) || tab.title || '';
+  const args = [url,title].map(value => JSON.stringify(value)).join(',');
   await homeReady;
   await home.webContents.executeJavaScript('desktopFavorite(' + args + ')');
+  if (panes[1].home && !panes[1].home.webContents.isDestroyed()) {
+    panes[1].home.webContents.executeJavaScript(
+      "favorites = readList(profileKey('fieldnote-favorites'), [...starterFavorites], validFavorite); render();"
+    ).catch(() => {});
+  }
   void publishState();
 }
 function createWindow() {
   window = new BrowserWindow({
     width:1180,height:820,minWidth:390,minHeight:460,
-    show:!smokeTest || testWindowMode || process.argv.includes('--test-video') || process.argv.includes('--test-youtube-picker'),
+    show:!smokeTest || testWindowMode || process.argv.includes('--test-video') || process.argv.includes('--test-youtube-picker') || process.argv.includes('--test-autocorrect'),
     title:'Nour Browser',icon:appIcon,backgroundColor:surfaceColor(),
     titleBarStyle:'hidden',titleBarOverlay:windowButtons(),
     webPreferences:{...preferences,preload:chromePreload}
@@ -758,21 +1117,9 @@ function createWindow() {
   if (!smokeTest || testWindowMode) window.maximize();
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
-  home = new WebContentsView({webPreferences:{...preferences,preload:path.join(__dirname,'home-preload.cjs')}});
+  home = createHomeView(0);
+  panes[0].home = home;
   attachContextMenu(window.webContents);
-  attachContextMenu(home.webContents);
-  home.webContents.on('will-navigate', (event,url) => {
-    event.preventDefault();
-    const destination = webAddress(event.url || url);
-    if (destination) navigate(activeTab,destination);
-  });
-  home.webContents.setWindowOpenHandler(({url}) => {
-    if (webAddress(url)) {
-      const tab = activeTab;
-      setImmediate(() => navigate(tab,url));
-    }
-    return {action:'deny'};
-  });
   const stopNetworkSpeed = watchNetworkSpeed(speed => {
     if (!window.isDestroyed()) window.webContents.send('browser:network-speed',speed);
   });
@@ -789,14 +1136,16 @@ function createWindow() {
     torrents?.shutdown();
     downloads.stopExternal();
     for (const entry of youtubeResolutions.values()) entry.controller?.abort();
-    home.webContents.close();
+    panes[0].home?.webContents.close();
+    panes[1].home?.webContents.close();
     downloadsView.webContents.close();
     clearTimeout(fullscreenHintTimer);
     fullscreenHint?.webContents.close();
     closePasswordBubble();
-    for (const tab of tabs) tab.view?.webContents.close();
+    for (const tab of [...panes[0].tabs, ...panes[1].tabs]) tab.view?.webContents.close();
   });
   homeReady = home.webContents.loadFile(homePage);
+  panes[0].homeReady = homeReady;
   newTab();
   downloadsView = new WebContentsView({webPreferences:{...preferences,preload:chromePreload}});
   downloadsView.setBackgroundColor('#00000000');
@@ -808,7 +1157,7 @@ function createWindow() {
 }
 
 ipcMain.on('website-typography', (event,font,weight,colors,look) => {
-  if (event.sender !== home?.webContents || event.senderFrame?.url !== require('node:url').pathToFileURL(homePage).href) return;
+  if (!isHomeContents(event.sender) || event.senderFrame?.url !== require('node:url').pathToFileURL(homePage).href) return;
   if ((font !== 'default' && !Object.hasOwn(websiteFonts,font))
       || !['default','400','600','700'].includes(weight)) return;
   const roles = Object.entries(colors || {}).filter(([role,color]) => /^[a-z-]{1,20}$/.test(role)
@@ -823,14 +1172,16 @@ ipcMain.on('website-typography', (event,font,weight,colors,look) => {
   const family = {outfit:'Outfit',caprasimo:'Caprasimo'}[font];
   const faces = family ? bundledWebsiteFonts.filter(face => face.includes("font-family: '" + family + "'")).join('\n') : '';
   websiteStylesheet = rules.length ? faces + ':where(body,p,li,dd,dt,blockquote,td,label,article,h1,h2,h3,h4,h5,h6){' + rules.join(';') + '}' : '';
-  for (const tab of tabs) applyWebsiteTypography(tab);
+  for (const tab of allTabs()) applyWebsiteTypography(tab);
 });
 
 ipcMain.on('video-fullscreen', (event, enabled) => {
-  const tab = activeTab;
-  if (!tab || tab.atHome || event.sender !== tab.view?.webContents || typeof enabled !== 'boolean') return;
+  if (typeof enabled !== 'boolean') return;
+  const pane = visiblePanes().find(candidate => !candidate.activeTab?.atHome && candidate.activeTab?.view?.webContents === event.sender);
+  const tab = pane?.activeTab;
+  if (!tab) return;
   tab.videoFullscreen = enabled;
-  setWindowFullscreen(enabled);
+  setWindowFullscreen(Boolean(fullscreenVideoTab()));
   layout();
 });
 
@@ -876,13 +1227,21 @@ function schedulePasswordSync(profile) {
 function placePasswordBubble() {
   const bubble = passwordBubble;
   if (!bubble || !window || window.isDestroyed()) return;
-  const top = activeTab?.videoFullscreen && !activeTab.atHome ? 0 : 86;
+  const top = fullscreenVideoTab() ? 0 : splitScreen ? SPLIT_TOP : SINGLE_TOP;
   bubble.view.setVisible(top !== 0);
   const {width} = window.getContentBounds();
-  const bubbleWidth = Math.min(380,width - 24);
-  let right = width - 12;
-  if (downloadsView?.getVisible()) right = Math.min(right,downloadsView.getBounds().x - 8);
-  bubble.view.setBounds({x:Math.max(12,right - bubbleWidth),y:top + 6,width:bubbleWidth,height:184});
+  const {leftWidth, rightX, rightWidth} = splitGeometry(width);
+  const paneLeft = splitScreen && bubble.pane?.index === 1 ? rightX : 0;
+  const paneWidth = splitScreen ? (bubble.pane?.index === 1 ? rightWidth : leftWidth) : width;
+  const bubbleWidth = Math.min(380, Math.max(240, paneWidth - 24));
+  let right = paneLeft + paneWidth - 12;
+  if (downloadsView?.getVisible()) {
+    const dlBounds = downloadsView.getBounds();
+    if (dlBounds.x < right && dlBounds.x + dlBounds.width > right - bubbleWidth) {
+      right = Math.min(right, dlBounds.x - 8);
+    }
+  }
+  bubble.view.setBounds({x:Math.max(paneLeft + 12, right - bubbleWidth), y:top + 6, width:bubbleWidth, height:184});
 }
 function closePasswordBubble() {
   const bubble = passwordBubble;
@@ -892,13 +1251,13 @@ function closePasswordBubble() {
   if (window && !window.isDestroyed()) window.contentView.removeChildView(bubble.view);
   if (!bubble.view.webContents.isDestroyed()) bubble.view.webContents.close();
 }
-function offerToSave(tab, profile, record, update) {
+function offerToSave(tab, profile, record, update, pane = paneOfTab(tab) || panes[0]) {
   closePasswordBubble();
   const view = new WebContentsView({webPreferences:{...preferences,preload:passwordsPreload}});
   view.setBackgroundColor('#00000000');
   view.webContents.on('will-navigate',event => event.preventDefault());
   view.webContents.setWindowOpenHandler(() => ({action:'deny'}));
-  const bubble = {view,tab,profile,record,update};
+  const bubble = {view,tab,pane,profile,record,update};
   passwordBubble = bubble;
   // left alone, it goes away after a minute, like "Not now"
   bubble.timer = setTimeout(() => { if (passwordBubble === bubble) closePasswordBubble(); },60_000);
@@ -909,9 +1268,10 @@ function offerToSave(tab, profile, record, update) {
 }
 
 ipcMain.on('password-submitted', async (event, record) => {
-  const tab = activeTab;
+  const pane = visiblePanes().find(candidate => !candidate.activeTab?.atHome && candidate.activeTab?.view?.webContents === event.sender);
+  const tab = pane?.activeTab;
   const frame = event.senderFrame;
-  if (!tab || tab.atHome || event.sender !== tab.view?.webContents || !frame || frame !== event.sender.mainFrame) return;
+  if (!tab || !frame || frame !== event.sender.mainFrame) return;
   if (!smokeTest && !window.isFocused()) return;
   try {
     const origin = passwordOrigin(frame.url);
@@ -919,15 +1279,15 @@ ipcMain.on('password-submitted', async (event, record) => {
         || typeof record.username !== 'string' || record.username.length > 1024
         || typeof record.password !== 'string' || !record.password || record.password.length > 4096) return;
     const profile = await selectedProfile();
-    if (typeof profile !== 'string' || tab !== activeTab) return;
+    if (typeof profile !== 'string' || tab !== pane.activeTab) return;
     // the same sign-in sent twice in a row (some sites submit twice) is offered once
     const key = [profile,origin,record.username,record.password].join('\n');
     for (const [old,time] of recentPrompts) if (Date.now() - time > 15_000) recentPrompts.delete(old);
     if (recentPrompts.has(key) || await passwords.isNever(profile,origin)) return;
     const existing = (await passwords.forSite(profile,origin)).find(item => item.username === record.username);
-    if (existing?.password === record.password || tab !== activeTab) return;
+    if (existing?.password === record.password || tab !== pane.activeTab) return;
     recentPrompts.set(key,Date.now());
-    offerToSave(tab,profile,{origin,username:record.username,password:record.password},Boolean(existing));
+    offerToSave(tab,profile,{origin,username:record.username,password:record.password},Boolean(existing),pane);
   } catch {
     // the website's sign-in goes on even when its password can't be offered for saving
   }
@@ -939,7 +1299,7 @@ ipcMain.on('password-submitted', async (event, record) => {
 ipcMain.handle('passwords:for-page', async event => {
   try {
     const frame = event.senderFrame;
-    if (!tabs.some(tab => tab.view?.webContents === event.sender) || !frame || frame !== event.sender.mainFrame) return [];
+    if (!allTabs().some(tab => tab.view?.webContents === event.sender) || !frame || frame !== event.sender.mainFrame) return [];
     const origin = passwordOrigin(frame.url);
     if (!origin) return [];
     const profile = await selectedProfile();
@@ -1069,7 +1429,7 @@ let cloudBusy = false;
 const lastProfileUpload = new Map();
 const lastPulled = new Map();
 ipcMain.handle('profile-cloud', async (event, action, data) => {
-  if (event.sender !== home?.webContents || fileURLToPath(event.senderFrame.url) !== homePage) {
+  if (!isHomeContents(event.sender) || fileURLToPath(event.senderFrame.url) !== homePage) {
     return {ok:false, message:'Cloud backup is only available from Nour Browser Home.'};
   }
   if (action === 'passwords-open') {
@@ -1181,7 +1541,7 @@ ipcMain.handle('profile-cloud', async (event, action, data) => {
 });
 
 ipcMain.on('torrent:magnet-link',(event,url) => {
-  if (event.sender === activeTab?.view?.webContents && event.senderFrame === event.sender.mainFrame)
+  if (visiblePanes().some(pane => event.sender === pane.activeTab?.view?.webContents) && event.senderFrame === event.sender.mainFrame)
     torrents?.offerMagnet(url,true);
 });
 ipcMain.on('browser:action', (event, action, value) => {
@@ -1223,7 +1583,7 @@ ipcMain.on('browser:action', (event, action, value) => {
     vpn?.publish();
     if (addressFocusPending) {
       addressFocusPending = false;
-      focusAddressBar();
+      focusAddressBar(addressFocusPane);
     }
     void publishState();
     downloads.refresh();
@@ -1233,33 +1593,68 @@ ipcMain.on('browser:action', (event, action, value) => {
     const chosen = menu.items.find(item => item.label === value.name);
     (chosen?.submenu || menu).popup({window,x:Math.round(value.x),y:Math.round(value.y)});
   }
+  if (action === 'tab:menu' && Number.isSafeInteger(value?.id) && Number.isFinite(value?.x) && Number.isFinite(value?.y)) {
+    const tab = findTabById(value.id);
+    const pane = paneOfTab(tab);
+    if (tab && pane) {
+      const otherPane = pane.index === 0 ? 1 : 0;
+      Menu.buildFromTemplate([
+        {label:'Duplicate tab', click:() => duplicateTab(tab, pane.index)},
+        {label:splitScreen ? 'Duplicate to other pane' : 'Open in split screen', click:() => {
+          if (splitScreen) duplicateTab(tab, otherPane);
+          else toggleSplitScreen();
+        }},
+        {type:'separator'},
+        {label:'Close tab', click:() => closeTab(tab)}
+      ]).popup({window, x:Math.round(value.x), y:Math.round(value.y)});
+    }
+  }
+  if (action === 'pane:focus' && (value === 0 || value === 1)) setActivePane(value);
+  if (action === 'split:toggle') toggleSplitScreen();
+  if (action === 'split:ratio' && Number.isFinite(value)) {
+    splitRatio = Math.max(0.25, Math.min(0.75, value));
+    layout();
+  }
   if (action === 'vpn') vpn?.show();
   if (action === 'vpn:quick') void vpn?.quickConnect();
   if (action === 'torrents') torrents?.present();
   if (action === 'address:suggest' && typeof value?.query === 'string'
       && value.query.length <= 4096 && Number.isSafeInteger(value.id)) {
     const {id,query} = value;
+    const pane = splitScreen && value.pane === 1 ? 1 : 0;
     const sender = event.sender;
     homeReady.then(() => home.webContents.executeJavaScript(
       'desktopAddressSuggestions(' + JSON.stringify(query) + ')'
     )).then(entries => {
-      if (!sender.isDestroyed()) sender.send('browser:address-suggestions',{id,entries});
+      if (!sender.isDestroyed()) sender.send('browser:address-suggestions',{pane,id,entries});
     }).catch(() => {
-      if (!sender.isDestroyed()) sender.send('browser:address-suggestions',{id,entries:[]});
+      if (!sender.isDestroyed()) sender.send('browser:address-suggestions',{pane,id,entries:[]});
     });
   }
-  if (action === 'address:height' && Number.isFinite(value)) {
-    addressSuggestionHeight = Math.max(0,Math.min(270,Math.round(value)));
-    layout();
+  if (action === 'address:height') {
+    const paneIdx = splitScreen && value?.pane === 1 ? 1 : 0;
+    const rawHeight = typeof value === 'number' ? value : value?.height;
+    if (Number.isFinite(rawHeight)) {
+      panes[paneIdx].suggestionHeight = Math.max(0,Math.min(270,Math.round(rawHeight)));
+      layout();
+    }
   }
   if (action === 'download:toggle') toggleDownloads().catch(console.error);
   if (action === 'quit') window.close();
-  if (action === 'new') newTab();
-  if (action === 'select') selectTab(tabs.find(tab => tab.id === value));
-  if (action === 'close') closeTab(tabs.find(tab => tab.id === value));
-  if (action === 'navigate' && typeof value === 'string' && !torrents?.offerMagnet(value)) navigate(activeTab, searchAddress(value));
-  if (['back','forward','home'].includes(action)) pageHistory(action);
-  if (action === 'bookmark') bookmark().catch(console.error);
+  const targetPane = typeof value === 'object' && value !== null && (value.pane === 0 || value.pane === 1)
+    ? value.pane : activePaneIndex;
+  if (action === 'new') newTab('', targetPane);
+  if (action === 'select') selectTab(findTabById(value));
+  if (action === 'close') closeTab(findTabById(value));
+  if (action === 'duplicate') duplicateTab(findTabById(value) || activeTab);
+  const rawNavigate = typeof value === 'string' ? value : typeof value?.url === 'string' ? value.url : null;
+  if (action === 'navigate' && rawNavigate !== null && !torrents?.offerMagnet(rawNavigate)) {
+    const pane = panes[splitScreen && targetPane === 1 ? 1 : 0];
+    setActivePane(pane.index, false);
+    if (pane.activeTab) navigate(pane.activeTab, searchAddress(rawNavigate));
+  }
+  if (['back','forward','home'].includes(action)) pageHistory(action, targetPane);
+  if (action === 'bookmark') bookmark(targetPane).catch(console.error);
 });
 
 app.whenReady().then(async () => {
@@ -1272,6 +1667,14 @@ app.whenReady().then(async () => {
     });
   }
   const webSession = session.fromPartition('persist:nour-web');
+  for (const targetSession of [session.defaultSession, webSession]) {
+    targetSession.setSpellCheckerEnabled(true);
+    const available = new Set(targetSession.availableSpellCheckerLanguages || []);
+    const languages = [...new Set([...(targetSession.getSpellCheckerLanguages?.() || []), 'en-US', 'en-GB'])]
+      .filter(code => available.has(code));
+    if (languages.length) targetSession.setSpellCheckerLanguages(languages);
+    targetSession.registerPreloadScript({type:'frame', filePath:autocorrectPreload});
+  }
   if (windowsVPN) {
     vpn = require('./vpn.cjs').installVPN({session:webSession,owner:()=>window,openTab:url=>newTab(url),onChange:()=>torrents?.vpnChanged()});
     youtube.useProxy(vpn.toolProxy);
@@ -1306,8 +1709,20 @@ app.whenReady().then(async () => {
     'fullscreen',
     'mediaKeySystem'
   ]);
-  microphone = require('./microphone.cjs').installMicrophone({folder:app.getPath('userData'),owner:() => window,
-    activeContents:() => attachedView?.webContents,preferences});
+  microphone = require('./microphone.cjs').installMicrophone({
+    folder:app.getPath('userData'),
+    owner:() => window,
+    activeContents:() => visiblePanes().map(pane => pane.attachedView?.webContents).filter(Boolean),
+    cardOffset:contents => {
+      if (!window || window.isDestroyed()) return null;
+      const {width} = window.getContentBounds();
+      if (!splitScreen) return {x:12, y:SINGLE_TOP + 6, maxWidth:width - 24};
+      const {leftWidth, rightX, rightWidth} = splitGeometry(width);
+      const onRight = paneOfContents(contents)?.index === 1;
+      return {x:(onRight ? rightX : 0) + 12, y:SPLIT_TOP + 6, maxWidth:(onRight ? rightWidth : leftWidth) - 24};
+    },
+    preferences
+  });
   webSession.setPermissionRequestHandler((contents,permission,reply,details) => {
     if (permission === 'media') microphone.request(contents,details,reply);
     else reply(allowedWebPermissions.has(permission));
@@ -1317,12 +1732,14 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'File',submenu:[
       {label:'New tab',accelerator:'Ctrl+T',click:() => newTab()},
+      {label:'Duplicate tab',accelerator:'Ctrl+Shift+D',click:() => duplicateTab(activeTab)},
       ...(torrents ? [{id:'open-torrent',label:'Open torrent file…',accelerator:'Ctrl+O',click:() => torrents.present({browse:true})}] : []),
       {label:'Close tab',accelerator:'Ctrl+W',click:() => closeTab(activeTab)},
       {label:'Quit Nour Browser',accelerator:'Ctrl+Q',click:() => window.close()}
     ]},
     {role:'editMenu'},
     {label:'View',submenu:[
+      {id:'toggle-split-screen',label:'Split screen',type:'checkbox',checked:false,accelerator:'Ctrl+Shift+S',click:toggleSplitScreen},
       ...(vpn ? [{id:'view-vpn',label:'Browser VPN…',accelerator:'Ctrl+Shift+U',click:()=>vpn.show()}] : []),
       ...(torrents ? [{id:'view-torrents',label:'Torrents',accelerator:'Ctrl+Shift+J',click:() => torrents.present()}] : []),
       {label:'Downloads',accelerator:'Ctrl+J',click:() => toggleDownloads().catch(console.error)},
@@ -1420,6 +1837,17 @@ app.whenReady().then(async () => {
       res.end('<title>Signed in</title><p>Welcome</p>');
       return;
     }
+    if (req.url === '/subframe') {
+      res.end('<!doctype html><input id=sub type=text>');
+      return;
+    }
+    if (req.url === '/editor') {
+      res.end('<!doctype html><title>Editor test</title>'
+        + '<input id=plain type=text><textarea id=area></textarea>'
+        + '<div id=rich contenteditable=true></div><input id=secret type=password>'
+        + '<iframe id=child src=/subframe></iframe>');
+      return;
+    }
     res.end('<title>Bookmark test</title><div id=movie_player class=html5-video-player style="position:relative;width:480px;height:240px"><video width=480 height=240></video></div><p>Test page</p>');
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -1435,13 +1863,14 @@ app.whenReady().then(async () => {
     const contents = activeTab.view.webContents;
     const nativePopup = Menu.prototype.popup;
     let items;
+    const micLabel = 'Microphone for ' + new URL(url).host;
     try {
       Menu.prototype.popup = function () {items=this.items;};
       await showPageContextMenu(contents,{isEditable:false,selectionText:'Nour Browser'});
       assert.deepEqual(items.map(item => item.label).filter(Boolean),
-        ['Copy','New tab','Change theme','Search Google','Search YouTube','Search Google Images','Search Google Maps','Translate with Google','Search Wikipedia']);
+        ['Copy','New tab','Change theme',micLabel,'Search Google','Search YouTube','Search Google Images','Search Google Maps','Translate with Google','Search Wikipedia']);
       await showPageContextMenu(contents,{isEditable:false,selectionText:''});
-      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Copy','New tab','Change theme']);
+      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Copy','New tab','Change theme',micLabel]);
       assert.equal(items[0].enabled,false);
       const themeItem = items.find(item => item.label === 'Change theme');
       const blue = themeItem.submenu.getMenuItemById('blue');
@@ -1449,7 +1878,7 @@ app.whenReady().then(async () => {
       assert.equal(await home.webContents.executeJavaScript('desktopThemeMenu().active'),'blue');
       assert.equal(await window.webContents.executeJavaScript("getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()"),'#f3f7fd');
       await showPageContextMenu(contents,{isEditable:true,selectionText:'private',editFlags:{canCut:true,canCopy:true,canPaste:true}});
-      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Cut','Copy','Paste','New tab','Change theme']);
+      assert.deepEqual(items.map(item => item.label).filter(Boolean),['Cut','Copy','Paste','New tab','Change theme',micLabel]);
       const website = activeTab;
       items.find(item => item.label === 'New tab').click();
       const newHome = activeTab;
@@ -1930,6 +2359,176 @@ app.whenReady().then(async () => {
   })`);
   assert.deepEqual(damagedHome,{names:['Kept'],font:'system',size:16,favorite:true,history:1});
   console.log('Home came up with damaged saved data, keeping the good entries.');
+  if (process.argv.includes('--test-autocorrect')) {
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function sendKeys(contents, text) {
+      contents.focus();
+      for (const ch of text) {
+        if (ch === '\b') {
+          contents.sendInputEvent({type:'keyDown', keyCode:'Backspace'});
+          contents.sendInputEvent({type:'keyUp', keyCode:'Backspace'});
+        } else if (ch === '\n') {
+          contents.sendInputEvent({type:'keyDown', keyCode:'Enter'});
+          contents.sendInputEvent({type:'char', keyCode:'\r'});
+          contents.sendInputEvent({type:'keyUp', keyCode:'Enter'});
+        } else {
+          const code = ch === ' ' ? 'Space' : ch;
+          contents.sendInputEvent({type:'keyDown', keyCode:code});
+          contents.sendInputEvent({type:'char', keyCode:ch});
+          contents.sendInputEvent({type:'keyUp', keyCode:code});
+        }
+        await pause(12);
+      }
+    }
+    const editorUrl = new URL('editor', url).href;
+    const editorLoaded = new Promise(resolve => activeTab.view.webContents.once('did-finish-load', resolve));
+    navigate(activeTab, editorUrl);
+    await editorLoaded;
+    const page = activeTab.view.webContents;
+
+    // 1. Website <input>: auto-correct on Space, revert on Backspace, keep dismissed word on next Space
+    await page.executeJavaScript("document.querySelector('#plain').focus()");
+    await sendKeys(page, 'teh ');
+    assert.equal(await page.executeJavaScript("document.querySelector('#plain').value"), 'the ');
+    await sendKeys(page, '\b');
+    assert.equal(await page.executeJavaScript("document.querySelector('#plain').value"), 'teh');
+    await sendKeys(page, ' dont!');
+    assert.equal(await page.executeJavaScript("document.querySelector('#plain').value"), "teh don't!");
+
+    // 2. Website <textarea> and [contenteditable] and <input type=password>
+    await page.executeJavaScript("document.querySelector('#area').focus()");
+    await sendKeys(page, 'i beleive ');
+    assert.equal(await page.executeJavaScript("document.querySelector('#area').value"), 'I believe ');
+
+    await page.executeJavaScript(`(() => {
+      const rich = document.querySelector('#rich');
+      rich.textContent = '';
+      rich.focus();
+      const range = document.createRange();
+      range.selectNodeContents(rich);
+      range.collapse(false);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    })()`);
+    await sendKeys(page, 'recieve ');
+    assert.equal(await page.executeJavaScript("document.querySelector('#rich').textContent.replace(/\\u00a0/g,' ')"), 'receive ');
+
+    await page.executeJavaScript("document.querySelector('#secret').focus()");
+    await sendKeys(page, 'teh ');
+    assert.equal(await page.executeJavaScript("document.querySelector('#secret').value"), 'teh ');
+
+    // 3. Subframe <iframe> <input>
+    await page.executeJavaScript("document.querySelector('#child').contentDocument.querySelector('#sub').focus()");
+    await sendKeys(page, 'THis ');
+    assert.equal(await page.executeJavaScript("document.querySelector('#child').contentDocument.querySelector('#sub').value"), 'This ');
+
+    // 4. Toolbar address bar & Home search box
+    await window.webContents.executeJavaScript("(() => { const a = document.querySelector('#address'); a.value = ''; a.focus(); })()");
+    await sendKeys(window.webContents, 'teh ');
+    assert.equal(await window.webContents.executeJavaScript("document.querySelector('#address').value"), 'the ');
+    await window.webContents.executeJavaScript("(() => { const a = document.querySelector('#address'); a.value = ''; a.focus(); })()");
+    await sendKeys(window.webContents, 'teh.com');
+    assert.equal(await window.webContents.executeJavaScript("document.querySelector('#address').value"), 'teh.com');
+
+    pageHistory('home');
+    await home.webContents.executeJavaScript("(() => { query.value = ''; query.focus(); })()");
+    await sendKeys(home.webContents, 'brwoser ');
+    assert.equal(await home.webContents.executeJavaScript('query.value'), 'browser ');
+    pageHistory('forward');
+
+    // 5. Right-click spellcheck suggestions & Add to dictionary
+    const nativePopup = Menu.prototype.popup;
+    let spellItems;
+    let replacedWith = '';
+    const origReplace = page.replaceMisspelling;
+    page.replaceMisspelling = word => { replacedWith = word; };
+    try {
+      Menu.prototype.popup = function () { spellItems = this.items; };
+      await showPageContextMenu(page, {
+        isEditable:true,
+        misspelledWord:'recieve',
+        dictionarySuggestions:['receive', 'relieve'],
+        editFlags:{canCut:true, canCopy:true, canPaste:true}
+      });
+      assert.deepEqual(spellItems.slice(0, 3).map(item => item.label), ['receive', 'relieve', 'Add to dictionary']);
+      spellItems[0].click();
+      assert.equal(replacedWith, 'receive');
+    } finally {
+      page.replaceMisspelling = origReplace;
+      Menu.prototype.popup = nativePopup;
+    }
+    console.log('Universal typing auto-correction, Backspace revert, URL/password safety, and spellcheck menu passed.');
+  }
+  if (process.argv.includes('--test-split-screen')) {
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function until(check, label) {
+      for (let i = 0; i < 60; i++) {
+        const ok = await check();
+        if (ok) return ok;
+        await pause(50);
+      }
+      throw new Error('Timed out waiting for ' + label);
+    }
+    // Ensure pane 0 has two tabs: a website tab and a Home tab
+    const firstSiteUrl = url;
+    const editorSiteUrl = new URL('editor', url).href;
+    navigate(activeTab, firstSiteUrl);
+    await new Promise(resolve => activeTab.view.webContents.once('did-finish-load', resolve));
+    const secondLeftTab = newTab(editorSiteUrl);
+    await new Promise(resolve => secondLeftTab.view.webContents.once('did-finish-load', resolve));
+    assert.equal(panes[0].tabs.length, 2);
+
+    // Click Split Screen in toolbar: duplicates all open tabs into the right pane with its own address bar
+    await window.webContents.executeJavaScript("document.querySelector('#split-toggle').click(); true");
+    await until(() => splitScreen && panes[1].tabs.length === 2, 'split screen to duplicate open tabs');
+    await until(() => window.webContents.executeJavaScript(
+      "document.body.dataset.split === 'true' && !document.querySelector('#pane-1').hidden && document.querySelectorAll('#tab-list-2 .tab').length === 2"
+    ), 'right pane tab strip and address bar to render');
+
+    assert.equal(addressOf(panes[0].tabs[0]), firstSiteUrl);
+    assert.equal(addressOf(panes[1].tabs[0]), firstSiteUrl);
+    assert.equal(addressOf(panes[0].activeTab), editorSiteUrl);
+    assert.equal(addressOf(panes[1].activeTab), editorSiteUrl);
+    assert.equal(await window.webContents.executeJavaScript("document.querySelector('#address').value"), editorSiteUrl);
+    assert.equal(await window.webContents.executeJavaScript("document.querySelector('#address-2').value"), editorSiteUrl);
+
+    // Verify side-by-side WebContentsView geometry (y = 114, 5 px divider)
+    const winWidth = window.getContentBounds().width;
+    const leftBounds = panes[0].attachedView.getBounds();
+    const rightBounds = panes[1].attachedView.getBounds();
+    assert.equal(leftBounds.x, 0);
+    assert.equal(leftBounds.y, SPLIT_TOP);
+    assert.equal(rightBounds.y, SPLIT_TOP);
+    assert.equal(rightBounds.x, leftBounds.width + SPLIT_DIVIDER);
+    assert.equal(leftBounds.width + SPLIT_DIVIDER + rightBounds.width, winWidth);
+
+    // Resize divider to 60/40 and verify bounds follow
+    await window.webContents.executeJavaScript("window.browser.action('split:ratio', 0.6); true");
+    await until(() => panes[0].attachedView.getBounds().width === Math.round((winWidth - SPLIT_DIVIDER) * 0.6), 'split ratio resize');
+
+    // Navigate right pane independently via its own address bar (#address-2) & verify autocorrect in #address-2
+    await window.webContents.executeJavaScript("(() => { const a = document.querySelector('#address-2'); a.value = ''; a.focus(); })()");
+    for (const ch of 'teh ') await window.webContents.insertText(ch);
+    assert.equal(await window.webContents.executeJavaScript("document.querySelector('#address-2').value"), 'the ');
+    await window.webContents.executeJavaScript(
+      "window.browser.action('navigate', {pane:1, url:" + JSON.stringify(firstSiteUrl) + "}); true"
+    );
+    await until(() => addressOf(panes[1].activeTab) === firstSiteUrl, 'right pane independent navigation');
+    assert.equal(addressOf(panes[0].activeTab), editorSiteUrl, 'left pane remained on its own page');
+
+    // Add a new tab in the right pane (#new-tab-2), then exit split screen back to single pane (y = 86)
+    await window.webContents.executeJavaScript("document.querySelector('#new-tab-2').click(); true");
+    await until(() => panes[1].tabs.length === 3 && panes[1].activeTab.atHome, 'new tab in right pane');
+    assert.equal(panes[0].tabs.length, 2);
+
+    await window.webContents.executeJavaScript("document.querySelector('#split-toggle').click(); true");
+    await until(() => !splitScreen, 'split screen to turn off');
+    assert.equal(panes[0].attachedView.getBounds().y, SINGLE_TOP);
+    assert.equal(panes[0].attachedView.getBounds().width, window.getContentBounds().width);
+    closeTab(secondLeftTab);
+    console.log('Split screen duplicated open tabs, rendered independent tab strips and address bars, resized, and exited cleanly.');
+  }
   server.close();
   if (process.argv.includes('--test-close-window')) {
     window.once('closed',() => console.log('The Quit button closed the browser window.'));

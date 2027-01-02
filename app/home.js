@@ -1213,6 +1213,29 @@ historyPanel.addEventListener('toggle', refreshHistory);
 window.addEventListener('focus', refreshHistory);
 window.addEventListener('storage', event => {
   if (event.key === historyKey) refreshHistory();
+  if (event.key === profilesKey || event.key === activeProfileKey) {
+    profiles = readList(profilesKey, [], name => isText(name) && name.trim() !== '');
+    const nextProfile = read(activeProfileKey, '');
+    activeProfile = profiles.includes(nextProfile) ? nextProfile : '';
+    favorites = readList(profileKey('fieldnote-favorites'), [...starterFavorites], validFavorite);
+    folders = readList(profileKey('fieldnote-folders'), [], isText);
+    if (activeFolder && !folders.includes(activeFolder)) activeFolder = '';
+    applyAppearance(readAppearance());
+    loadGridLayout();
+    render();
+    showProfiles();
+    return;
+  }
+  if (event.key === profileKey('fieldnote-favorites')) {
+    favorites = readList(profileKey('fieldnote-favorites'), [...starterFavorites], validFavorite);
+    render();
+  }
+  if (event.key === profileKey('fieldnote-folders')) {
+    folders = readList(profileKey('fieldnote-folders'), [], isText);
+    if (activeFolder && !folders.includes(activeFolder)) activeFolder = '';
+    render();
+  }
+  if (event.key === profileKey('fieldnote-grid')) loadGridLayout();
   // another Home tab changed the look or the theme
   if (event.key === lookKey || event.key === profileKey('fieldnote-theme')) {
     look = read(lookKey, 'auto');

@@ -42,7 +42,7 @@ function choiceStore(folder) {
   };
 }
 
-function installMicrophone({folder,owner,activeContents,preferences}) {
+function installMicrophone({folder,owner,activeContents,preferences,cardOffset}) {
   const store = choiceStore(folder);
   let card;
 
@@ -50,8 +50,9 @@ function installMicrophone({folder,owner,activeContents,preferences}) {
     const window = owner();
     if (!card || !window || window.isDestroyed()) return;
     const {width} = window.getContentBounds();
-    const cardWidth = Math.min(400,width - 24);
-    card.view.setBounds({x:12,y:92,width:cardWidth,height:220});
+    const offset = cardOffset?.(card.contents) || {x:12,y:92,maxWidth:width - 24};
+    const cardWidth = Math.min(400,Math.max(240,offset.maxWidth));
+    card.view.setBounds({x:offset.x,y:offset.y,width:cardWidth,height:220});
   }
   // Every way the card goes away ends here, so the page always gets its answer.
   function finish(choice) {
@@ -72,8 +73,10 @@ function installMicrophone({folder,owner,activeContents,preferences}) {
   function ask(contents,top,asking,reply) {
     const key = siteKey(top,asking);
     if (card && card.contents === contents && card.key === key) return void card.replies.push(reply);
-    // only the page in front may ask, one question at a time
-    if (card || contents !== activeContents()) return reply(false);
+    // only a visible pane in front may ask, one question at a time
+    const shown = activeContents();
+    const inFront = Array.isArray(shown) ? shown.includes(contents) : contents === shown;
+    if (card || !inFront) return reply(false);
     const view = new WebContentsView({webPreferences:{...preferences,preload:path.join(__dirname,'microphone-preload.cjs')}});
     view.setBackgroundColor('#00000000');
     view.webContents.on('will-navigate',event => event.preventDefault());
